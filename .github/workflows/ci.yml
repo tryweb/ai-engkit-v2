@@ -14,18 +14,13 @@ concurrency:
 
 on:
   push:
-    # NOTE: `on:` cannot read the `vars` context, so the v2 branch is listed
-    # literally here while every `if:` gate uses vars.V2_BRANCH (the single
-    # source of truth). Renaming the v2 branch therefore requires updating BOTH
-    # this line AND the V2_BRANCH repository variable — see
-    # docs/knowledge/tooling/v2-branch-wiring.md.
-    branches: [v2]
+    branches: [main]
     paths-ignore:
       - '**.md'
       - 'docs/**'
     tags: ['v2.*']
   pull_request:
-    branches: [v2]
+    branches: [main]
     paths-ignore:
       - '**.md'
       - 'docs/**'
@@ -36,30 +31,20 @@ on:
         required: false
         type: string
         default: ''
+      v2_baseline_image:
+        description: 'Trusted existing V2 image reference for first-run baseline seeding when this repo has no :v2 yet (e.g. ghcr.io/OWNER/ai-engkit-v2:v2.0.3)'
+        required: false
+        type: string
+        default: ''
 
 jobs:
-  config-guard:
-    name: CI config guard
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      # V2 gating reads vars.V2_BRANCH; an unset variable would silently
-      # disable build-v2/test-v2/scan-v2/push-v2. Fail loudly instead.
-      - name: Require the V2_BRANCH repository variable
-        run: |
-          if [ -z "${{ vars.V2_BRANCH }}" ]; then
-            echo "::error::Repository variable V2_BRANCH is not set. V2 CI gating (build-v2/test-v2/scan-v2/push-v2) reads it, and an empty value disables the whole V2 pipeline. Set it under Settings -> Secrets and variables -> Actions -> Variables to the v2 branch name (e.g. v2)."
-            exit 1
-          fi
-          echo "V2_BRANCH=${{ vars.V2_BRANCH }}"
-
   build-v2:
     name: Build V2 Image
     if: |
-      github.ref == format('refs/heads/{0}', vars.V2_BRANCH) ||
+      github.ref == 'refs/heads/main' ||
       startsWith(github.ref, 'refs/tags/v2.') ||
-      (github.event_name == 'pull_request' && github.head_ref == vars.V2_BRANCH) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', vars.V2_BRANCH))
+      (github.event_name == 'pull_request' && github.base_ref == 'main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -219,15 +204,29 @@ jobs:
 
       - name: Pull V2 baseline image
         id: baseline
+        env:
+          V2_BASELINE_IMAGE: ${{ inputs.v2_baseline_image }}
         run: |
           set -euo pipefail
           IMAGE="${{ env.REGISTRY }}/${GITHUB_REPOSITORY,,}"
-          # V1 and V2 are independent release lines with independent images:
-          # the gate only ever compares against the previous V2 image. A
-          # missing :v2 tag means promotion is broken — fail loudly instead
-          # of silently gating against another line's image.
-          docker pull "${IMAGE}:v2"
-          echo "image=${IMAGE}:v2" >> "$GITHUB_OUTPUT"
+          # Fail closed when the independent V2 baseline is absent. For initial
+          # setup only, an operator may dispatch CI with a trusted prior V2
+          # image reference; never compare the candidate to itself.
+          if docker pull "${IMAGE}:v2"; then
+            echo "image=${IMAGE}:v2" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "$V2_BASELINE_IMAGE" ]]; then
+            SEED_IMAGE="$V2_BASELINE_IMAGE"
+            if [[ ! "$SEED_IMAGE" =~ ^ghcr\.io/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+$ ]]; then
+              echo "::error::v2_baseline_image must be a fully qualified GHCR image:tag."
+              exit 1
+            fi
+            docker pull "$SEED_IMAGE"
+            echo "image=${SEED_IMAGE}" >> "$GITHUB_OUTPUT"
+            echo "::notice::Using operator-supplied trusted V2 baseline ${SEED_IMAGE}; publish/seed this repository's :v2 tag before normal main-branch CI."
+          else
+            echo "::error::Published V2 baseline ${IMAGE}:v2 is missing. Fail closed: manually seed :v2 from a trusted prior V2 image, or dispatch with v2_baseline_image set to that trusted GHCR image:tag."
+            exit 1
+          fi
 
       - name: Scan V2 baseline image
         uses: anchore/scan-action@v7
@@ -270,7 +269,7 @@ jobs:
   push-v2:
     name: Push V2 Image to GHCR
     needs: [test-v2, scan-v2]
-    if: github.event_name == 'push' && (github.ref == format('refs/heads/{0}', vars.V2_BRANCH) || startsWith(github.ref, 'refs/tags/v2.'))
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v2.'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -286,7 +285,7 @@ jobs:
       - name: Load V2 image
         run: docker load -i /tmp/image-v2.tar
 
-      # Branch pushes stamp v2-dev; release tags stamp the formal version so the Admin Dashboard reports it.
+      # Main pushes update v2-dev; version tags publish immutable releases.
       - name: Inject version into image
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v2.* ]]; then
@@ -308,8 +307,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # A v2.* tag publishes the immutable release tag; a branch push publishes
-      # the rolling :v2-dev channel. :v2 itself is only moved by promote.yml.
+      # Version tags publish immutable releases; main publishes rolling v2-dev.
       - name: Tag and push V2 image
         run: |
           IMAGE="${{ env.REGISTRY }}/${GITHUB_REPOSITORY,,}"

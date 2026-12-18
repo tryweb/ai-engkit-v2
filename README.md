@@ -1,4 +1,4 @@
-# AI-EngKit (V2 line)
+# AI-EngKit
 
 > **A reproducible, self-hosted AI engineering workspace for developers and small teams — OpenCode 2 + OpenChamber 2.**
 
@@ -6,9 +6,9 @@ AI-EngKit packages [OpenCode](https://opencode.ai), [OpenChamber](https://opench
 
 It is for people who want a ready-to-run AI coding workspace without assembling and maintaining the toolchain by hand. It is **not** a hosted AI service and is designed for trusted development environments.
 
-This branch (`v2`) is the V2 release line: native OpenCode 2 agent runtime with **no `oh-my-openagent`**, fully disjoint `-v2` volumes, and no shared state with the V1 line (`main` branch).
+This repository (`tryweb/ai-engkit-v2`) is the independent V2 project on `main`: native OpenCode 2 agent runtime with **no `oh-my-openagent`** and fully disjoint `-v2` volumes. The separate [`tryweb/ai-engkit`](https://github.com/tryweb/ai-engkit) repository is the legacy V1 project (OpenCode 1.x + `oh-my-openagent`); its `main` branch and `:latest` image channel remain V1. V2 releases use versioned `v2.*` tags and the stable `:v2` image channel.
 
-[![CI](https://github.com/tryweb/ai-engkit/actions/workflows/ci.yml/badge.svg)](https://github.com/tryweb/ai-engkit/actions/workflows/ci.yml)
+[![CI](https://github.com/tryweb/ai-engkit-v2/actions/workflows/ci.yml/badge.svg)](https://github.com/tryweb/ai-engkit-v2/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04-orange?logo=ubuntu&logoColor=white)](https://ubuntu.com/)
 
@@ -35,7 +35,7 @@ Before installing, have:
 Install the V2 production stack from this branch (a directory separate from any V1 install):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/tryweb/ai-engkit/v2/install-v2.sh | bash
+curl -fsSL https://raw.githubusercontent.com/tryweb/ai-engkit-v2/main/install-v2.sh | bash
 ```
 
 The installer checks system requirements, asks for the OpenChamber and Admin passwords when they are not already set, downloads the Compose file, env example, `upgrade-v2.sh`, and host `Makefile`, creates the persistent volumes, and starts the services.
@@ -90,7 +90,7 @@ Upgrade with the same script the installer fetched (or pipe it directly):
 
 ```bash
 ./upgrade-v2.sh
-# or: curl -fsSL https://raw.githubusercontent.com/tryweb/ai-engkit/v2/upgrade-v2.sh | bash
+# or: curl -fsSL https://raw.githubusercontent.com/tryweb/ai-engkit-v2/main/upgrade-v2.sh | bash
 ```
 
 The upgrade script backs up the Compose file and `.env.v2` into `backup_v2_<timestamp>/`, downloads the latest Compose configuration, merges newly introduced variables without overwriting custom values, pulls the image, recreates the services, waits for them to report running, and prunes old backups beyond `BACKUP_RETENTION` (default 5). The V2 line never shares state with V1 — the upgrade refuses a V1 directory and warns on V1 volumes.
@@ -135,9 +135,11 @@ make rollback   # one-click rollback to the latest backup
 
 Requires GNU `make` on the host (`apk add make` on Alpine, `apt-get install -y make` on Debian/Ubuntu); the installer warns when it is missing.
 
-## V1 line
+## V1 and migration
 
-The V1 line lives on the [`main`](https://github.com/tryweb/ai-engkit/blob/main/README.md) branch (OpenCode 1.x + `oh-my-openagent`, ports 8000/8080). The two lines share no state: disjoint `-v2` volumes, env files, and install directories.
+V1 is maintained in the separate [`tryweb/ai-engkit`](https://github.com/tryweb/ai-engkit) repository (OpenCode 1.x + `oh-my-openagent`, `:latest` channel). This repository is V2-only; `main` here is not the V1 branch. V1 and V2 use separate install directories, env files, ports, and Docker volumes.
+
+There is no in-place V1-to-V2 upgrade: install V2 separately, then migrate project files and intentionally reconfigure credentials/providers as appropriate. Keep the V1 installation until you have verified your V2 data and workflows; do not point V2 at V1 volumes.
 
 ## Configuration
 

@@ -110,9 +110,9 @@ describe("planHostMaintenance", () => {
 
   test("keeps newest N family versions, protects in-use and tagged", () => {
     const storage = storageWith([
-      img("ghcr.io/tryweb/ai-engkit", "v1.24.9", { createdAt: "2026-11-23T00:00:00Z", inUse: true }),
-      img("ghcr.io/tryweb/ai-engkit", "v1.24.8", { createdAt: "2026-11-20T00:00:00Z" }),
-      img("ghcr.io/tryweb/ai-engkit", "v1.24.7", { createdAt: "2026-11-10T00:00:00Z" }),
+      img("ghcr.io/tryweb/ai-engkit-v2", "v2.1.9", { createdAt: "2026-11-23T00:00:00Z", inUse: true }),
+      img("ghcr.io/tryweb/ai-engkit-v2", "v2.1.8", { createdAt: "2026-11-20T00:00:00Z" }),
+      img("ghcr.io/tryweb/ai-engkit-v2", "v2.1.7", { createdAt: "2026-11-10T00:00:00Z" }),
       img("postgres", "16-alpine", { createdAt: "2026-08-01T00:00:00Z" }),
     ]);
     const plan = planHostMaintenance(storage, { ...policy, keepAiEngkitVersions: 2, protectedTags: ["postgres:16-alpine"] });
@@ -124,12 +124,12 @@ describe("planHostMaintenance", () => {
 
   test("oldest beyond keep count is proposed", () => {
     const storage = storageWith([
-      img("ghcr.io/tryweb/ai-engkit", "v1.24.9", { createdAt: "2026-11-23T00:00:00Z" }),
-      img("ghcr.io/tryweb/ai-engkit", "v1.24.8", { createdAt: "2026-11-20T00:00:00Z" }),
-      img("ghcr.io/tryweb/ai-engkit", "v1.24.7", { createdAt: "2026-11-10T00:00:00Z" }),
+      img("ghcr.io/tryweb/ai-engkit-v2", "v2.1.9", { createdAt: "2026-11-23T00:00:00Z" }),
+      img("ghcr.io/tryweb/ai-engkit-v2", "v2.1.8", { createdAt: "2026-11-20T00:00:00Z" }),
+      img("ghcr.io/tryweb/ai-engkit-v2", "v2.1.7", { createdAt: "2026-11-10T00:00:00Z" }),
     ]);
     const plan = planHostMaintenance(storage, { ...policy, keepAiEngkitVersions: 2 });
-    expect(plan.versioned.map((d) => d.ref)).toEqual(["ghcr.io/tryweb/ai-engkit:v1.24.7"]);
+    expect(plan.versioned.map((d) => d.ref)).toEqual(["ghcr.io/tryweb/ai-engkit-v2:v2.1.7"]);
     expect(plan.tiers).toContain("versioned");
   });
 

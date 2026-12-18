@@ -328,7 +328,7 @@ import re, sys, os
 
 changelog_path, version, date = sys.argv[1:4]
 version_no_v = version.lstrip('v')
-repo = 'https://github.com/tryweb/ai-engkit'
+repo = 'https://github.com/tryweb/ai-engkit-v2'
 
 with open(changelog_path, 'r', encoding='utf-8') as f:
     content = f.read()
@@ -445,7 +445,7 @@ upstream fixes flip the alert state from `dismissed` to `fixed`:
 
 ```bash
 # For each ALERT_NUMBER in the Active section of the register:
-gh api repos/tryweb/ai-engkit/code-scanning/alerts/<ALERT_NUMBER> --jq '.state'
+gh api repos/tryweb/ai-engkit-v2/code-scanning/alerts/<ALERT_NUMBER> --jq '.state'
 # fixed     → upstream fixed; move the row from Active to Resolved in the register
 # open      → alert re-appeared; re-evaluate (dismiss as FP, mitigate, or handle)
 # dismissed → still waiting on upstream; keep Active

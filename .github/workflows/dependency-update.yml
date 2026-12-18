@@ -933,7 +933,7 @@ jobs:
 
           changelog_path, version, date, pinned_raw, latest_raw, apt_updates = sys.argv[1:7]
           version_no_v = version.lstrip('v')
-          repo = 'https://github.com/tryweb/ai-engkit'
+          repo = 'https://github.com/tryweb/ai-engkit-v2'
 
           def parse_items(raw):
               try:
@@ -1024,7 +1024,7 @@ jobs:
           body = re.sub(r'\n{3,}', '\n\n', body).rstrip() + '\n'
 
           footer_without_links = re.sub(
-              r'\n*(?:\[Unreleased\]|\[\d+\.\d+\.\d+\]): https://github\.com/tryweb/ai-engkit/[^\n]+',
+              r'\n*(?:\[Unreleased\]|\[\d+\.\d+\.\d+\]): https://github\.com/tryweb/ai-engkit(?:-v2)?/[^\n]+',
               '',
               footer,
           ).rstrip()

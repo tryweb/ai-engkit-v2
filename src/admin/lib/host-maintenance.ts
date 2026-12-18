@@ -11,7 +11,7 @@ export type RunDocker = (subcommand: string, timeoutMs: number) => Promise<ExecR
 export type RunShell = (command: string, timeoutMs: number) => Promise<ExecResult>;
 
 /** Repositories that count as "ai-engkit versions" for keep-newest-N pruning. */
-export const AI_ENGKIT_FAMILY_REPOS = ["ghcr.io/tryweb/ai-engkit", "ai-engkit-ai-dev"] as const;
+export const AI_ENGKIT_FAMILY_REPOS = ["ghcr.io/tryweb/ai-engkit-v2", "ai-engkit-ai-dev"] as const;
 
 const GB = 1024 * 1024 * 1024;
 

@@ -1,9 +1,7 @@
 # Promote a published release to the stable channel.
 #
-# Publishing and recommending are deliberately separate steps: cutting vX.Y.Z
-# only pushes immutable version tags; this workflow moves the matching stable
-# channel (`:latest` for V1, `:v2` for V2) after validation (staging/dogfood soak).
-# Users tracking a stable channel therefore receive only promoted releases.
+# This repository contains only the V2 line: promotion accepts v2.x.y tags,
+# moves :v2 after validation, and marks the promoted GitHub release as latest.
 #
 name: Promote stable image channel
 
@@ -11,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release tag to promote (v1.x.y -> :latest, v2.x.y -> :v2; e.g. v2.0.3)'
+        description: 'V2 release tag to promote to :v2 and mark latest (e.g. v2.0.3)'
         required: true
         type: string
 
@@ -30,9 +28,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Validate version input
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          if ! [[ "${{ inputs.version }}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::version must match v<major>.<minor>.<patch> (e.g. v0.4.2), got: ${{ inputs.version }}"
+          if ! [[ "$VERSION" =~ ^v2\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must match v2.<minor>.<patch> (e.g. v2.0.3)"
             exit 1
           fi
 
@@ -43,57 +43,49 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Re-tag the EXISTING published image — same digest, never rebuilt.
-      # The V2 line promotes to its own channel (`:v2`); V1 keeps `:latest`,
-      # so a V2 promotion can never repoint what V1 users track.
       - name: Resolve promotion channel
         id: channel
         run: |
-          if [[ "${{ inputs.version }}" == v2.* ]]; then
-            echo "channel=v2" >> "$GITHUB_OUTPUT"
-          else
-            echo "channel=latest" >> "$GITHUB_OUTPUT"
-          fi
+          echo "channel=v2" >> "$GITHUB_OUTPUT"
 
+      # Re-tag the EXISTING published image — same digest, never rebuilt.
       - name: Promote image tag to the channel
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
-          CHANNEL="${{ steps.channel.outputs.channel }}"
-          docker pull "${IMAGE}:${{ inputs.version }}"
-          docker tag "${IMAGE}:${{ inputs.version }}" "${IMAGE}:${CHANNEL}"
-          docker push "${IMAGE}:${CHANNEL}"
-          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE}:${CHANNEL}" | cut -f2 -d'@')
-          echo "::notice::Promoted ${{ inputs.version }} to ${CHANNEL} (digest sha256:${DIGEST})"
+          docker pull "${IMAGE}:${VERSION}"
+          docker tag "${IMAGE}:${VERSION}" "${IMAGE}:v2"
+          docker push "${IMAGE}:v2"
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE}:v2" | cut -f2 -d'@')
+          echo "::notice::Promoted ${VERSION} to v2 (digest sha256:${DIGEST})"
 
       - name: Mark GitHub Release as latest
-        # GitHub allows a single repo-wide "latest" release; only the V1 line
-        # (the default install) claims it.
-        if: steps.channel.outputs.channel == 'latest'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
         run: |
-          gh release edit "${{ inputs.version }}" --latest=true --repo "$GITHUB_REPOSITORY"
+          gh release edit "$VERSION" --latest=true --repo "$GITHUB_REPOSITORY"
 
       - name: Append promotion note to release notes
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           # Best-effort audit trail: never fail promotion over note editing.
-          BODY=$(gh release view "${{ inputs.version }}" --repo "$GITHUB_REPOSITORY" --json body --jq '.body' || echo "")
+          BODY=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json body --jq '.body' || echo "")
           STAMP="$(date -u '+%Y-%m-%d %H:%M UTC')"
           CHANNEL="${{ steps.channel.outputs.channel }}"
-          NEW_BODY=$(printf '%s\n\n---\nPromoted %s to :%s on %s' "$BODY" "${{ inputs.version }}" "$CHANNEL" "$STAMP")
-          gh release edit "${{ inputs.version }}" --repo "$GITHUB_REPOSITORY" --notes "$NEW_BODY" || \
+          NEW_BODY=$(printf '%s\n\n---\nPromoted %s to :%s on %s' "$BODY" "$VERSION" "$CHANNEL" "$STAMP")
+          gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --notes "$NEW_BODY" || \
             echo "::warning::Could not append promotion note (non-fatal)"
 
       - name: Summary
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          echo "### Promoted \`${{ inputs.version }}\` to \`${{ steps.channel.outputs.channel }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Promoted \`${VERSION}\` to \`:v2\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Digest moved as-is (no rebuild)" >> "$GITHUB_STEP_SUMMARY"
-          if [ "${{ steps.channel.outputs.channel }}" = "latest" ]; then
-            echo "- GitHub Release marked as latest" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "- V2 channel promotion; GitHub 'latest' flag left on the V1 line" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          echo "- GitHub Release marked as latest" >> "$GITHUB_STEP_SUMMARY"

@@ -57,7 +57,7 @@ export function clearUpdateCheckCache(): void {
   inFlightCheck = null;
 }
 
-export const REGISTRY_IMAGE = "ghcr.io/tryweb/ai-engkit";
+export const REGISTRY_IMAGE = "ghcr.io/tryweb/ai-engkit-v2";
 export const LITERAL_LATEST_REF = `${REGISTRY_IMAGE}:latest`;
 export const LITERAL_V2_REF = `${REGISTRY_IMAGE}:v2`;
 export const LITERAL_V2_DEV_REF = `${REGISTRY_IMAGE}:v2-dev`;

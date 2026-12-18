@@ -149,7 +149,7 @@ export function createUpgradeRoutes(options: Partial<UpgradeRoutesDeps> = {}): H
 
     const version = deps.readVersion();
     if (isDevBuild(version)) {
-      return c.json({ error: "Dev build detected. Upgrade is only available for production releases (ghcr.io/tryweb/ai-engkit:latest)." }, 400);
+    return c.json({ error: "Dev build detected. Upgrade is only available for production releases (ghcr.io/tryweb/ai-engkit-v2:v2)." }, 400);
     }
 
     let body: unknown;

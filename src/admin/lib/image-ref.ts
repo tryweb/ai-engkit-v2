@@ -1,6 +1,6 @@
 import { readEnvFile } from "./env";
 
-const REGISTRY_IMAGE = "ghcr.io/tryweb/ai-engkit";
+const REGISTRY_IMAGE = "ghcr.io/tryweb/ai-engkit-v2";
 
 /**
  * Stable channel for the running line.

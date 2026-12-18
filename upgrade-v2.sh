@@ -13,7 +13,7 @@
 #   * idempotent       * rollback instructions printed
 set -euo pipefail
 
-REPO_URL="https://raw.githubusercontent.com/tryweb/ai-engkit/v2"
+REPO_URL="https://raw.githubusercontent.com/tryweb/ai-engkit-v2/main"
 COMPOSE_FILE="docker-compose.v2.yml"
 ENV_FILE=".env.v2"
 ENV_EXAMPLE=".env.v2.example"

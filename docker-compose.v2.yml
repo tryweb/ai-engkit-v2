@@ -19,7 +19,7 @@ name: v2
 
 services:
   ai-dev:
-    image: ghcr.io/tryweb/ai-engkit:${AI_ENGKIT_VERSION:-v2}
+    image: ghcr.io/tryweb/ai-engkit-v2:${AI_ENGKIT_VERSION:-v2}
     container_name: ai-engkit-v2
     ports:
       - "${CHAMBER_V2_PORT:-8002}:3000"
@@ -47,7 +47,7 @@ services:
     restart: unless-stopped
 
   ai-admin:
-    image: ghcr.io/tryweb/ai-engkit:${AI_ENGKIT_VERSION:-v2}
+    image: ghcr.io/tryweb/ai-engkit-v2:${AI_ENGKIT_VERSION:-v2}
     container_name: ai-engkit-admin-v2
     entrypoint: ["/usr/bin/tini", "--", "/entrypoint.sh"]
     working_dir: /opt/admin

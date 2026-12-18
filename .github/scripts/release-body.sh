@@ -26,7 +26,7 @@ VERSION_NO_V="${TAG#v}"
 # The V2 line installs from its own compose/env, so its quick start differs.
 if [[ "$TAG" == v2.* ]]; then
   QUICK_START=(
-    'curl -fsSL https://raw.githubusercontent.com/tryweb/ai-engkit/v2/install-v2.sh | bash'
+    'curl -fsSL https://raw.githubusercontent.com/tryweb/ai-engkit-v2/main/install-v2.sh | bash'
   )
 else
   QUICK_START=(

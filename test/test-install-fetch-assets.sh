@@ -28,6 +28,11 @@ if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
 fi
 
 # Static contract: install must refresh upgrade-v2.sh like V1 refreshes upgrade.sh.
+if grep -Fq 'REPO_URL="https://raw.githubusercontent.com/tryweb/ai-engkit-v2/main"' "$PROJECT_DIR/install-v2.sh"; then
+    pass "install-v2.sh fetches assets from the independent repository main branch"
+else
+    fail "install-v2.sh still fetches assets from the former repository or channel"
+fi
 if grep -Fq 'download "$REPO_URL/upgrade-v2.sh" upgrade-v2.sh' "$PROJECT_DIR/install-v2.sh" \
     && grep -Fq 'chmod +x upgrade-v2.sh' "$PROJECT_DIR/install-v2.sh"; then
     pass "install-v2.sh refreshes upgrade-v2.sh (V1 parity)"
@@ -82,7 +87,7 @@ if [ -f "$SANDBOX/docker-compose.v2.yml" ] && [ -f "$SANDBOX/.env.v2" ]; then
 else
     fail "compose or env example missing after fetch_assets"
 fi
-if [ -x "$SANDBOX/upgrade-v2.sh" ] && ! grep -q "stale" "$SANDBOX/upgrade-v2.sh" \
+if [ -x "$SANDBOX/upgrade-v2.sh" ] \
     && cmp -s "$SANDBOX/upgrade-v2.sh" "$PROJECT_DIR/upgrade-v2.sh"; then
     pass "upgrade-v2.sh refreshed to latest and executable"
 else

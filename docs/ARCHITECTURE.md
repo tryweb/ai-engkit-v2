@@ -2,7 +2,7 @@
 
 This document explains the AI-EngKit **V2 line** system architecture, the relationships between components, and the main data flows.
 
-> **Line scope:** this branch (`v2`) is the V2 release line — native OpenCode 2 agent runtime with **no `oh-my-openagent`**, fully disjoint `-v2` volumes, and no shared state with the V1 line (`main` branch: OpenCode 1.x + `oh-my-openagent`, ports 8000/8080). The V1 architecture is documented on `main`; this file describes only V2. compose file `docker-compose.v2.yml`, env file `.env.v2`, image `ghcr.io/tryweb/ai-engkit:v2`.
+> **Project scope:** this repository (`tryweb/ai-engkit-v2`, `main` branch) contains only V2: native OpenCode 2 with no `oh-my-openagent`, separate `-v2` volumes, compose file `docker-compose.v2.yml`, env file `.env.v2`, and stable image channel `ghcr.io/tryweb/ai-engkit:v2`. V1 remains in the separate `tryweb/ai-engkit` repository and uses `:latest`.
 
 ## Table of Contents
 

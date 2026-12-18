@@ -44,14 +44,13 @@ import {
 
 const BACKUP_DIR = "/opt/ai-engkit/backups";
 const COMPOSE_FILE = "/opt/ai-engkit/compose.yml";
-const UPSTREAM_REPO = "https://raw.githubusercontent.com/tryweb/ai-engkit";
-// The V2 line's assets (docker-compose.v2.yml, .env.v2.example) live on this
-// branch; main carries only the V1 assets.
-const V2_ASSET_REF = "v2";
+const UPSTREAM_REPO = "https://raw.githubusercontent.com/tryweb/ai-engkit-v2";
+// The independent V2 repository's runtime assets are maintained on main.
+const V2_ASSET_REF = "main";
 
 /**
  * Upstream ref for upgrade assets. Pinned releases use their matching tag;
- * rolling channels use the line's asset branch (`main` for V1, `v2` for V2).
+ * rolling channels use the V2 repository's main branch.
  */
 function upstreamRef(version = readEnvFile().AI_ENGKIT_VERSION?.trim()): string {
   if (version === "v2-dev") return V2_ASSET_REF;
@@ -358,7 +357,7 @@ export async function runUpgrade(deps: UpgradeDeps = {}): Promise<boolean> {
   // Dev build guard: version=dev indicates a locally-built image, skip upgrade
   const localVersion = readLocalVersion();
   if (localVersion === "dev") {
-    throw new Error("Dev build detected. Upgrade is only available for production releases (ghcr.io/tryweb/ai-engkit:latest).");
+  throw new Error("Dev build detected. Upgrade is only available for production releases (ghcr.io/tryweb/ai-engkit-v2:v2).");
   }
 
   currentState = "running";

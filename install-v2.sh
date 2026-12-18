@@ -7,7 +7,7 @@
 #   V1 prod 8000/8080 · V1 dev 8001/8081 · V2 prod 8002/8082 · V2 dev 8003/8083.
 set -euo pipefail
 
-REPO_URL="https://raw.githubusercontent.com/tryweb/ai-engkit/v2"
+REPO_URL="https://raw.githubusercontent.com/tryweb/ai-engkit-v2/main"
 COMPOSE_FILE="docker-compose.v2.yml"
 ENV_FILE=".env.v2"
 ENV_EXAMPLE=".env.v2.example"

@@ -1,6 +1,6 @@
 # Troubleshooting Guide (V2 line)
 
-This document collects common AI-EngKit **V2 line** (`v2` branch) issues and
+This document collects common AI-EngKit V2 issues and
 their recommended fixes.
 
 > V2 scope: production stack `docker-compose.v2.yml` + `.env.v2`
@@ -10,7 +10,7 @@ their recommended fixes.
 > Always pass `--env-file .env.v2 -f docker-compose.v2.yml` — or better, use
 > the `make` shortcuts below, which wrap those flags for you.
 > `.env.v2` is a dotfile: use `ls -la` to see it.
-> For the V1 line (`main` branch, ports 8000/8080), see the V1 docs on `main`.
+> V1 lives in the separate `tryweb/ai-engkit` repository (ports 8000/8080); this repository's `main` branch is V2.
 
 ## Table of Contents
 

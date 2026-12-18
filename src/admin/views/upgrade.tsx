@@ -15,7 +15,7 @@ const UpgradeContent: FC<{ devBuild?: boolean } & Partial<VersionsViewData>> = (
     {devBuild ? (
       <div class="card" style="border-color:var(--accent);">
         <h3>Not Available in Dev Build</h3>
-        <p class="text-sm text-muted">This environment is a locally-built dev image. Upgrade is only available for production releases pulled from <code>ghcr.io/tryweb/ai-engkit:latest</code>.</p>
+    <p class="text-sm text-muted">This environment is a locally-built dev image. Upgrade is only available for production releases pulled from <code>ghcr.io/tryweb/ai-engkit-v2:v2</code>.</p>
       </div>
     ) : (
       <>

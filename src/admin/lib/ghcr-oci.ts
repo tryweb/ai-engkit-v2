@@ -4,7 +4,7 @@
  */
 
 export const GHCR_REGISTRY = "ghcr.io";
-export const GHCR_REPO = "tryweb/ai-engkit";
+export const GHCR_REPO = "tryweb/ai-engkit-v2";
 export const GHCR_TOKEN_URL = `https://${GHCR_REGISTRY}/token?service=${GHCR_REGISTRY}&scope=repository:${GHCR_REPO}:pull`;
 export const GHCR_TAGS_URL = `https://${GHCR_REGISTRY}/v2/${GHCR_REPO}/tags/list`;
 

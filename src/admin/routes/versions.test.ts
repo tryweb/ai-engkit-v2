@@ -2,15 +2,15 @@ import { expect, test } from "bun:test";
 import { buildManifestCommandForTag, buildVersionCategories, LITERAL_LATEST_REF, LITERAL_V2_REF, LITERAL_V2_DEV_REF, isDevVersion, isRollingV2Dev, resolveUpdateStableTag } from "./versions";
 
 test("update checks inspect the V2 image", () => {
-  expect(LITERAL_LATEST_REF).toBe("ghcr.io/tryweb/ai-engkit:latest");
-  expect(buildManifestCommandForTag("latest")).toContain("manifest inspect ghcr.io/tryweb/ai-engkit:latest");
-  expect(buildManifestCommandForTag("v2")).toContain("manifest inspect ghcr.io/tryweb/ai-engkit:v2");
-  expect(buildManifestCommandForTag("v2-dev")).toContain("manifest inspect ghcr.io/tryweb/ai-engkit:v2-dev");
+  expect(LITERAL_LATEST_REF).toBe("ghcr.io/tryweb/ai-engkit-v2:latest");
+  expect(buildManifestCommandForTag("latest")).toContain("manifest inspect ghcr.io/tryweb/ai-engkit-v2:latest");
+  expect(buildManifestCommandForTag("v2")).toContain("manifest inspect ghcr.io/tryweb/ai-engkit-v2:v2");
+  expect(buildManifestCommandForTag("v2-dev")).toContain("manifest inspect ghcr.io/tryweb/ai-engkit-v2:v2-dev");
 });
 
 test("stable tag constants for v2 line", () => {
-  expect(LITERAL_V2_REF).toBe("ghcr.io/tryweb/ai-engkit:v2");
-  expect(LITERAL_V2_DEV_REF).toBe("ghcr.io/tryweb/ai-engkit:v2-dev");
+  expect(LITERAL_V2_REF).toBe("ghcr.io/tryweb/ai-engkit-v2:v2");
+  expect(LITERAL_V2_DEV_REF).toBe("ghcr.io/tryweb/ai-engkit-v2:v2-dev");
 });
 
 test("isDevVersion treats v2dev as dev but not v2-dev", () => {

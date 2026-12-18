@@ -1,4 +1,5 @@
 import { describe, expect, test, beforeEach } from "bun:test";
+import { GHCR_REPO, GHCR_TAGS_URL, GHCR_TOKEN_URL } from "./ghcr-oci";
 import {
   clearGhcrCache,
   compareFormalDescending,
@@ -13,8 +14,13 @@ import {
   getManifestDigest,
   type FetchImpl,
 } from "./ghcr-versions";
-
 // helper to build a mock fetch with canned responses and call capture
+test("OCI transport targets independent V2 GHCR repository", () => {
+  expect(GHCR_REPO).toBe("tryweb/ai-engkit-v2");
+  expect(GHCR_TAGS_URL).toBe("https://ghcr.io/v2/tryweb/ai-engkit-v2/tags/list");
+  expect(GHCR_TOKEN_URL).toContain("repository:tryweb/ai-engkit-v2:pull");
+});
+
 type MockEntry = {
   match: (url: string, init?: RequestInit) => boolean;
   response: (url: string, init?: RequestInit) => Response;

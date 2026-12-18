@@ -242,7 +242,7 @@ bundled-runtime repackage can satisfy their resolution condition.
 # >= 24.18.1 → resolved, move the row from Active to Resolved
 
 # Alert state check (CI must rebuild for this to flip; local check may lag):
-gh api repos/tryweb/ai-engkit/code-scanning/alerts/<ALERT_NUMBER> --jq '.state'
+gh api repos/tryweb/ai-engkit-v2/code-scanning/alerts/<ALERT_NUMBER> --jq '.state'
 # fixed → resolved; dismissed → still waiting on upstream
 ```
 
