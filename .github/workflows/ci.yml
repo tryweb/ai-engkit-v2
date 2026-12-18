@@ -32,7 +32,7 @@ on:
         type: string
         default: ''
       v2_baseline_image:
-        description: 'Trusted existing V2 image reference for first-run baseline seeding when this repo has no :v2 yet (e.g. ghcr.io/OWNER/ai-engkit-v2:v2.0.3)'
+        description: 'Trusted V2 image reference for a manual verification run when :v2 is not yet published'
         required: false
         type: string
         default: ''
@@ -214,6 +214,8 @@ jobs:
           # image reference; never compare the candidate to itself.
           if docker pull "${IMAGE}:v2"; then
             echo "image=${IMAGE}:v2" >> "$GITHUB_OUTPUT"
+          elif docker pull "${IMAGE}:bootstrap-baseline-v2.1.0"; then
+            echo "image=${IMAGE}:bootstrap-baseline-v2.1.0" >> "$GITHUB_OUTPUT"
           elif [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "$V2_BASELINE_IMAGE" ]]; then
             SEED_IMAGE="$V2_BASELINE_IMAGE"
             if [[ ! "$SEED_IMAGE" =~ ^ghcr\.io/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+$ ]]; then
