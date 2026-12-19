@@ -56,6 +56,18 @@ the binary under test is exactly what CI tagged.
 - Diagnostics: `docker ps` both Up (admin healthy); `restart_count: 0`.
 - Docs / source references: `install-v2.sh` (prompt precedence L144+);
   `src/admin/lib/agent-models.ts:562` (catalogAvailable rule).
+- 2026-12-19: On a newly restored `192.168.11.195` Alpine 3.25 Docker host,
+  the independent `tryweb/ai-engkit-v2` installer passed its hardware check
+  without AVX/AVX2 and installed `:latest` (`v2.2.0`,
+  `sha256:e3c1532f819710f0030a5c85092c40221e3fe264eebd09a6b22ebd1425ba7d80`).
+  Passwords were pre-seeded in `.env.v2` (mode `600`). A first invocation
+  was interrupted by the caller's one-second timeout before containers or
+  volumes were created; rerunning the installer completed successfully.
+  Admin became healthy; Admin login and `/api/upgrade/versions` succeeded,
+  reporting current and official version `v2.2.0`. OpenChamber and Admin
+  health returned HTTP 200. OpenCode `2.6.3` completed a model response and
+  one read-only tool call, session `ses_d73054b19ffeIfBukXqKFta9us` succeeded.
+  This does not establish cross-repository upgrade or rollback compatibility.
 
 ## Related Files
 
