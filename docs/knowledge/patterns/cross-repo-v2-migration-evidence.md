@@ -63,9 +63,11 @@ jq, pin parsing) all run before any rename.
 - Real-machine rollback and jq/overlay failure drills were **not** run on
   `.199` by design (offline fake-docker coverage only; the PVE snapshot was
   not used). The 15-minute abort rule was not triggered.
-- The host still carries the mirror-based script until the commits are
-  pushed to `main`; after pushing, replace it with the pristine script and
-  remove `/opt/ai-engkit/.migration-mirror`.
+- The host ran with a mirror-pointed script only for the migration itself:
+  commits through `9017a1b` were pushed to `main` immediately afterwards,
+  the host `upgrade-v2.sh` was restored to the pristine GitHub version
+  (sha256 verified against the remote raw file), and the mirror directory
+  was archived under `backups-v2/pre-migration-preserve/mirror-3f2fc02`.
 - An inherited comment line `# AI_ENGKIT_VERSION=v2` remains in `.env`
   (comment only; the active assignment is `AI_ENGKIT_VERSION=latest`).
 - The oldest of five pre-existing `backup_v2_*` dirs was removed by
