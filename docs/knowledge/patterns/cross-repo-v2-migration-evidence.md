@@ -134,17 +134,22 @@ otherwise a UI upgrade in a dual directory would write standard-name binds
 back into the `.v2` host file. Credential migration also relabels
 auth-imported credentials to their registry note (`credential.update`):
 the imported active credential otherwise keeps the generic "API key"
-label and users cannot tell which registry key is active. And a connect
-that fails during migration is not the end of the story — the key stays
-in `provider-keys.json`, and the V2 Providers page surfaces such
-file-only keys as "Not connected" rows with a Connect retry (which
-restores the previously active credential and prunes the file entry),
-instead of hiding them behind the store-only view. Seen live on
-`ai-engkit-63` (2026-12-19): notes 3/5 failed their first connect
-(transient; both keys validate HTTP 200 afterwards), the active note-4
+label and users cannot tell which registry key is active. A connect that
+fails during migration leaves the key in `provider-keys.json` for retry;
+verification is data-end only — Admin and OpenChamber both read the
+credential store on V2, so the store must end up consistent (every
+registry key connected once, labels = registry notes, V1-active restored)
+and the file pruned. Deliberately do NOT surface file-only keys in the
+Admin UI: OpenChamber cannot show them, so an Admin-only union makes the
+two UIs disagree (an Admin "Not connected" row would have no counterpart
+to act on in OpenChamber). Seen live on `ai-engkit-63` (2026-12-19):
+notes 3/5 failed their first connect (transient; both keys validate
+HTTP 200 afterwards, retry via `integration.connect.key` + re-activate
++ `credential.update` repaired the store in place), the active note-4
 credential showed only as "API key (VJJ7)" (credential-id suffix, not
 key suffix), and Center's union view (registry file + store) disagreed
-with the store-only Admin/OpenChamber views (6 vs 4 keys).
+with the store-only Admin/OpenChamber views (6 vs 4 keys) — the store,
+once repaired, agreed everywhere.
 
 ## Related Files
 

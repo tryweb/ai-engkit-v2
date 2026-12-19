@@ -23,7 +23,7 @@ function restoreEnv(content: string | null): void {
 
 describe("providers V2 routes", () => {
   let originalEnv: string | null = null;
-  let credStore: Map<string, Array<{ id: string; label: string; method: "key" | "oauth"; key?: string }>>;
+  let credStore: Map<string, Array<{ id: string; label: string; method: "key" | "oauth" }>>;
   let v2FileProviders: Map<string, Record<string, unknown>>;
   let tempKeysPath: string | null = null;
   let previousReconcileLockPath: string | undefined;
@@ -100,18 +100,6 @@ describe("providers V2 routes", () => {
       if (cmd.includes("opencode reload")) {
         return { stdout: "Configuration reloaded", stderr: "", exitCode: 0 };
       }
-      if (cmd.includes("credential.list")) {
-        const data = Array.from(credStore.entries()).flatMap(([integrationID, arr]) =>
-          arr.map((c, idx) => ({
-            id: c.id,
-            integrationID,
-            label: c.label,
-            active: idx === 0,
-            value: c.method === "key" ? { type: "key", key: c.key ?? "" } : { type: "oauth" },
-          })),
-        );
-        return { stdout: JSON.stringify({ data }), stderr: "", exitCode: 0 };
-      }
       if (cmd.includes("provider.list")) {
         const data = Array.from(v2FileProviders.entries()).map(([id, ent]) => ({
           id,
@@ -143,7 +131,7 @@ describe("providers V2 routes", () => {
         if (id === "azure" && !hasAnswer) {
           return { stdout: "", stderr: "missing resourceName", exitCode: 1 };
         }
-        const cred = { id: `cred_${Math.random().toString(36).slice(2, 8)}`, label, method: "key" as const, key: (payload?.key as string) ?? "" };
+        const cred = { id: `cred_${Math.random().toString(36).slice(2, 8)}`, label, method: "key" as const };
         const arr = credStore.get(id) ?? [];
         arr.unshift(cred);
         credStore.set(id, arr);
@@ -342,71 +330,5 @@ describe("providers V2 routes", () => {
       body: JSON.stringify({ value: "" }),
     });
     expect(res.status).toBe(400);
-  });
-
-  test("V2 file-only keys are visible, note-editable, deletable, and connectable", async () => {
-    mockV2();
-    const { default: providers } = await import("./providers");
-    credStore.set("anthropic", [
-      { id: "cred_exist", label: "existing", method: "key", key: "sk-existing" },
-    ]);
-    const writeRegistry = (keys: Array<{ id: string; value: string; note: string }>) =>
-      writeFileSync(tempKeysPath!, JSON.stringify({
-        providers: {
-          anthropic: {
-            activeKeyId: null,
-            keys: keys.map((k) => ({ ...k, createdAt: "2026-01-01T00:00:00Z" })),
-          },
-        },
-      }));
-    const readRegistryKeys = () =>
-      (JSON.parse(readFileSync(tempKeysPath!, "utf-8")) as {
-        providers: { anthropic?: { keys: Array<{ id: string; note: string }> } };
-      }).providers.anthropic?.keys ?? [];
-
-    writeRegistry([
-      { id: "k-file1", value: "sk-fileonly", note: "file only one" },
-      { id: "k-file2", value: "sk-other", note: "file only two" },
-    ]);
-
-    // Visible as not-connected rows alongside the store credential.
-    const list1 = await (await providers.request("http://localhost/api/providers")).json() as {
-      providers: Array<{ name: string; registry: { keys: Array<{ id: string; note: string; active: boolean; connected?: boolean }> } }>;
-    };
-    const anth1 = list1.providers.find((p) => p.name === "anthropic")!;
-    expect(anth1.registry.keys.find((k) => k.id === "cred_exist")?.active).toBe(true);
-    expect(anth1.registry.keys.find((k) => k.id === "k-file1")?.connected).toBe(false);
-    expect(anth1.registry.keys.find((k) => k.id === "k-file1")?.active).toBe(false);
-
-    // Note edit on a file-only key updates the registry file, not a credential.
-    const upd = await providers.request("http://localhost/api/providers/anthropic/keys/k-file2", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ note: "renamed file key" }),
-    });
-    expect(upd.status).toBe(200);
-    expect(readRegistryKeys().find((k) => k.id === "k-file2")?.note).toBe("renamed file key");
-    expect(credStore.get("anthropic")!.some((c) => c.label === "renamed file key")).toBe(false);
-
-    // Connect: moves the file key into the store, restores previous active,
-    // and prunes the file entry.
-    const conn = await providers.request("http://localhost/api/providers/anthropic/keys/k-file1/connect", { method: "POST" });
-    expect(conn.status).toBe(200);
-    const connJson = await conn.json() as { ok: boolean };
-    expect(connJson.ok).toBe(true);
-    expect(readRegistryKeys().some((k) => k.id === "k-file1")).toBe(false);
-    const storeAfter = credStore.get("anthropic")!;
-    expect(storeAfter.some((c) => c.key === "sk-fileonly" && c.label === "file only one")).toBe(true);
-    expect(storeAfter[0]?.id).toBe("cred_exist");
-
-    // Delete on a file-only key removes the file entry only.
-    const del = await providers.request("http://localhost/api/providers/anthropic/keys/k-file2", { method: "DELETE" });
-    expect(del.status).toBe(200);
-    expect(readRegistryKeys().some((k) => k.id === "k-file2")).toBe(false);
-    expect(credStore.get("anthropic")!.length).toBe(2);
-
-    // Connecting an unknown file key is a 404.
-    const missing = await providers.request("http://localhost/api/providers/anthropic/keys/k-nope/connect", { method: "POST" });
-    expect(missing.status).toBe(404);
   });
 });

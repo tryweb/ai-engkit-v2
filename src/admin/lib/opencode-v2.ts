@@ -410,30 +410,6 @@ export async function listCredentialActives(): Promise<Set<string>> {
   return out;
 }
 
-/**
- * Key values per integrationID from `credential.list`, for dedupe decisions
- * only (agent-side union vs credential store). Values are returned to the
- * caller in memory and must never be logged or persisted. Failures throw;
- * callers that cannot dedupe must fail closed (skip the union) rather than
- * risk surfacing duplicates.
- */
-export async function listCredentialKeyValues(): Promise<Map<string, string[]>> {
-  const result = await runApi("credential.list", []);
-  if (result.exitCode !== 0) throw new Error(result.stderr || "credential.list failed");
-  const parsed = parseJsonGuarded(result.stdout);
-  if (!isRecord(parsed) || !Array.isArray(parsed.data)) throw new Error("Invalid credential list");
-  const out = new Map<string, string[]>();
-  for (const item of parsed.data) {
-    if (!isRecord(item) || typeof item.integrationID !== "string") continue;
-    const value = item.value;
-    if (!isRecord(value) || typeof value.key !== "string" || value.key.length === 0) continue;
-    const arr = out.get(item.integrationID) ?? [];
-    arr.push(value.key);
-    out.set(item.integrationID, arr);
-  }
-  return out;
-}
-
 export async function readV2ProviderEntries(): Promise<Record<string, unknown>> {
   const result = await _exec(`jq -c '.providers // {}' ${shellQuote(V2_CONFIG_PATH)}`, 5_000);
   if (result.exitCode !== 0) throw new Error("Could not read V2 provider configuration");

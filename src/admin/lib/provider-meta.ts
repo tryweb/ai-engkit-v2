@@ -24,18 +24,7 @@ export interface ProviderMeta {
   registry: {
     keyCount: number;
     activeKeyId: string | null;
-    keys: Array<{
-      id: string;
-      masked: string;
-      note: string;
-      active: boolean;
-      /**
-       * False only for V2 file-registry keys that exist on disk but are not
-       * (yet) in the credential store (e.g. a failed migration connect).
-       * Undefined = connected (all V1 rows and store-backed V2 rows).
-       */
-      connected?: boolean;
-    }>;
+    keys: Array<{ id: string; masked: string; note: string; active: boolean }>;
   };
 }
 

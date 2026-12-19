@@ -99,25 +99,6 @@ describe("ProvidersPage", () => {
     expect(html).toContain("Monthly …");
   });
 
-  it("renders file-only keys as not connected with a connect action and no quota badge", () => {
-    const withFileOnly = {
-      ...opencodeGo,
-      registry: {
-        keyCount: 2,
-        activeKeyId: "cred_abc",
-        keys: [
-          { id: "cred_abc", masked: "team A (cabc)", note: "team A", active: true },
-          { id: "k-file", masked: "sk-f…nly1", note: "3. file only", active: false, connected: false },
-        ],
-      },
-    };
-    const html = render([withFileOnly]);
-    expect(html).toContain("Not connected");
-    expect(html).toContain("connectFileKey(&#39;opencode-go&#39;, &#39;k-file&#39;");
-    expect(html).not.toContain('data-go-usage="k-file"');
-    expect(html).toContain('data-go-usage="cred_abc"');
-  });
-
   it("renders v2 as unsupported and hides provider-management controls", () => {
     const html = render([opencodeGo, openai], {}, true);
     expect(html).toContain("v2-provider-unsupported");

@@ -412,25 +412,6 @@ function deleteKey(name, keyId) {
     });
 }
 
-function connectFileKey(name, keyId, button) {
-  if (!confirm('Connect this stored key to OpenCode? The currently active key stays active.')) return;
-  if (button) button.disabled = true;
-  fetch('/api/providers/' + name + '/keys/' + keyId + '/connect', { method: 'POST' })
-    .then(function (r) { return r.json(); })
-    .then(function (j) {
-      if (j.ok) {
-        if (j.warning) alert(j.warning);
-        return location.reload();
-      }
-      alert('Connect key failed: ' + (j.error || 'unknown error'));
-      if (button) button.disabled = false;
-    })
-    .catch(function (err) {
-      alert('Connect key failed: ' + (err && err.message ? err.message : 'network error'));
-      if (button) button.disabled = false;
-    });
-}
-
 function selectActiveKey(name, keyId) {
   if (isV2Mode) {
     if (!confirm('Switch active credential?')) return;
