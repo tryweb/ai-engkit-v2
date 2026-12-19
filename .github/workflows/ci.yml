@@ -81,6 +81,9 @@ jobs:
       - name: Stable image channel upgrade flow
         run: bash test/test-latest-migration-flow.sh
 
+      - name: Password prompt and health gate regression
+        run: bash test/test-password-and-health-gates.sh
+
       - name: Deferred legacy config importer regression
         run: bash test/test-migrate-omo-to-native.sh
 

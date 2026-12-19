@@ -758,15 +758,55 @@ merge_env() {
     [ "$added" -gt 0 ] && ok "Merged $added new settings" || ok "$ENV_FILE already has all settings"
 }
 
-wait_healthy() {
-    local i
-    for i in $(seq 1 30); do
-        if [ "$(dc ps --status running --format '{{.Name}}' 2>/dev/null | wc -l)" -ge 2 ]; then
-            ok "V2 services running"; return 0
-        fi
-        [ "$i" -eq 30 ] && warn "Services did not report running within 60s; check 'docker compose ps'"
-        sleep 2
+# Loud (but non-blocking) warning when a password in $ENV_FILE is still the
+# known .env.example default. Existing installs keep their .env across
+# upgrades (merge-only), so nothing else would ever surface this.
+warn_default_passwords() {
+    local key value
+    for key in OPENCODE_SERVER_PASSWORD OPENCHAMBER_UI_PASSWORD; do
+        value=$(grep -E "^${key}=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- || true)
+        case "$value" in
+            \"*\") value="${value:1:${#value}-2}" ;;
+            \'*\') value="${value:1:${#value}-2}" ;;
+        esac
+        case "$key:$value" in
+            OPENCODE_SERVER_PASSWORD:devonly|OPENCHAMBER_UI_PASSWORD:chamber)
+                warn "${key} is still the known example default in ${ENV_FILE}; change it before exposing the services (edit ${ENV_FILE} and recreate)" ;;
+        esac
     done
+}
+
+# Poll both services until their Compose healthchecks report healthy (a
+# running process is not proof OpenChamber/Admin finished starting).
+# ai-dev's start_period (180s) covers entrypoint package installs that run
+# before OpenChamber listens, so the budget is 150 tries x 2s. Timeout warns
+# instead of failing, matching the previous running-count behavior. A
+# service with no healthcheck at all (rollback to a compose that predates
+# it, or an overlay disabling it) falls back to "running" for that service
+# instead of polling to timeout.
+wait_healthy() {
+    local i svc ref status all_healthy found
+    local tries=150
+    for i in $(seq 1 "$tries"); do
+        all_healthy=1; found=0
+        for svc in ai-dev ai-admin; do
+            ref=$(dc ps -q "$svc" 2>/dev/null | head -1 || true)
+            [ -n "$ref" ] || { all_healthy=0; continue; }
+            found=1
+            status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$ref" 2>/dev/null || true)
+            case "$status" in
+                healthy) ;;
+                no-healthcheck)
+                    [ "$(docker inspect -f '{{.State.Status}}' "$ref" 2>/dev/null || true)" = "running" ] || all_healthy=0 ;;
+                *) all_healthy=0 ;;
+            esac
+        done
+        if [ "$found" = 1 ] && [ "$all_healthy" = 1 ]; then
+            ok "V2 services healthy"; return 0
+        fi
+        [ "$i" -lt "$tries" ] && sleep 2
+    done
+    warn "Services did not report healthy within $((tries * 2))s; check 'docker compose ps'"
 }
 
 apply() {
@@ -1029,6 +1069,7 @@ main() {
         convert_legacy_layout "$backup_dir"
         apply_version_migration "$backup_dir"
         merge_env
+        warn_default_passwords
         overlay_switch_base
         if [ "$LEGACY_CONVERTED" = "1" ] || [ "$DUAL_LAYOUT" = "1" ]; then
             refresh_compose_from_staged
@@ -1039,6 +1080,7 @@ main() {
         update_compose
         apply_version_migration "$backup_dir"
         merge_env
+        warn_default_passwords
         apply
     fi
     retention "$backup_dir"

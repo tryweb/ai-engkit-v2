@@ -59,6 +59,9 @@ case "$joined" in
     fi
     exit 0 ;;
   *" version "*) echo "Docker Compose version v2.30.0"; exit 0 ;;
+  *" ps -q ai-dev "*) echo "fake-ai-dev"; exit 0 ;;
+  *" ps -q ai-admin "*) echo "fake-ai-admin"; exit 0 ;;
+  *" inspect "*Health*) echo "healthy"; exit 0 ;;
   *" ps -q "*) exit 0 ;;
   *" --status running "*) printf 'ai-engkit-v2\nai-engkit-admin-v2\n'; exit 0 ;;
   *) echo "docker $*" >> "$log"; exit 0 ;;

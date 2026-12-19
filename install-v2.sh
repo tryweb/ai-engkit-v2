@@ -156,30 +156,39 @@ prompt_passwords() {
     header "4. Passwords"
     # Precedence: shell environment > existing $ENV_FILE > prompt. The file
     # fallback keeps re-runs from prompting for already-stored passwords.
-    if [ -z "${OPENCHAMBER_UI_PASSWORD:-}" ]; then
-        OPENCHAMBER_UI_PASSWORD=$(grep -E '^OPENCHAMBER_UI_PASSWORD=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)
-    fi
-    if [ -z "${OPENCHAMBER_UI_PASSWORD:-}" ]; then
-        read -s -p "  OpenChamber UI password: " OPENCHAMBER_UI_PASSWORD < /dev/tty || true
-        echo
-        [ -z "$OPENCHAMBER_UI_PASSWORD" ] && fail "UI password cannot be empty"
-        set_env_value "OPENCHAMBER_UI_PASSWORD" "$OPENCHAMBER_UI_PASSWORD"
-        ok "UI password set"
-    else
-        ok "UI password already set in environment"
-    fi
-    if [ -z "${ADMIN_PASSWORD:-}" ]; then
-        ADMIN_PASSWORD=$(grep -E '^ADMIN_PASSWORD=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)
-    fi
-    if [ -z "${ADMIN_PASSWORD:-}" ]; then
-        read -s -p "  Admin Dashboard password (required): " ADMIN_PASSWORD < /dev/tty || true
-        echo
-        [ -z "$ADMIN_PASSWORD" ] && fail "Admin password cannot be empty"
-        set_env_value "ADMIN_PASSWORD" "$ADMIN_PASSWORD"
-        ok "Admin password set"
-    else
-        ok "Admin password already set in environment"
-    fi
+    # Known example defaults (devonly/chamber from .env.example) are treated
+    # as unset: fetch_assets() seeds a fresh .env from the example, so a
+    # literal default there means "never chosen", not a real password, and
+    # must not skip the prompt. Values from the shell environment are
+    # persisted to $ENV_FILE so the container (which reads .env via
+    # env_file) matches what the operator exported.
+    prompt_password() { # $1 key, $2 label, $3 known example default (may be empty)
+        local key="$1" label="$2" known_default="${3:-}" value="" file_value=""
+        file_value=$(grep -E "^${key}=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- || true)
+        case "$file_value" in
+            \"*\") file_value="${file_value:1:${#file_value}-2}" ;;
+            \'*\') file_value="${file_value:1:${#file_value}-2}" ;;
+        esac
+        value="${!key:-}"
+        if [ -n "$value" ] && [ "$value" != "$known_default" ]; then
+            [ "$file_value" != "$value" ] && set_env_value "$key" "$value"
+            ok "${label} already set in environment"
+        elif [ -n "$file_value" ] && [ "$file_value" != "$known_default" ]; then
+            value="$file_value"
+            ok "${label} already set"
+        else
+            read -s -p "  ${label}: " "$key" < /dev/tty || true
+            echo
+            value="${!key:-}"
+            [ -z "$value" ] && fail "${label} cannot be empty (set ${key} in the environment or in ${ENV_FILE})"
+            [ "$value" = "$known_default" ] && fail "${label} must not be the known example default; choose a different password"
+            set_env_value "$key" "$value"
+            ok "${label} set"
+        fi
+    }
+    prompt_password "OPENCODE_SERVER_PASSWORD" "OpenCode server password" "devonly"
+    prompt_password "OPENCHAMBER_UI_PASSWORD" "OpenChamber UI password" "chamber"
+    prompt_password "ADMIN_PASSWORD" "Admin Dashboard password (required)" ""
 }
 
 prepare_volumes() {
@@ -217,14 +226,44 @@ prepare_volumes() {
     fi
 }
 
+# Poll both services until their Compose healthchecks report healthy.
+# ai-dev's start_period (180s) covers entrypoint package installs that run
+# before OpenChamber listens, so the poll budget is 150 tries x 2s. Timeout
+# warns instead of failing: services were started, and `ps`/logs show the
+# cause. A service with no healthcheck at all (rollback to a compose that
+# predates it, or an overlay disabling it) falls back to "running" for that
+# service — the previous gate's behavior — instead of polling to timeout.
+wait_healthy_services() {
+    local i svc ref status all_healthy found
+    local tries=150
+    for i in $(seq 1 "$tries"); do
+        all_healthy=1; found=0
+        for svc in ai-dev ai-admin; do
+            ref=$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" ps -q "$svc" 2>/dev/null | head -1 || true)
+            [ -n "$ref" ] || { all_healthy=0; continue; }
+            found=1
+            status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$ref" 2>/dev/null || true)
+            case "$status" in
+                healthy) ;;
+                no-healthcheck)
+                    [ "$(docker inspect -f '{{.State.Status}}' "$ref" 2>/dev/null || true)" = "running" ] || all_healthy=0 ;;
+                *) all_healthy=0 ;;
+            esac
+        done
+        if [ "$found" = 1 ] && [ "$all_healthy" = 1 ]; then
+            ok "Services healthy"
+            return 0
+        fi
+        [ "$i" -lt "$tries" ] && sleep 2
+    done
+    warn "Services did not report healthy within $((tries * 2))s; check 'docker compose ps' and container logs"
+}
+
 start_services() {
     header "6. Starting Services"
     echo "  docker compose --env-file $ENV_FILE -f $COMPOSE_FILE up -d"
     docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d || fail "docker compose up failed"
-    for _ in $(seq 1 30); do
-        [ "$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" ps --status running --format '{{.Name}}' 2>/dev/null | wc -l)" -ge 2 ] && break
-        sleep 2
-    done
+    wait_healthy_services
     docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" ps || true
 }
 

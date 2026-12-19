@@ -27,6 +27,9 @@ case " $* " in
     else
       printf '%s\n' "$FAKE_OVERLAY_JSON"
     fi ;;
+  *" ps -q ai-dev "*) echo "fake-ai-dev" ;;
+  *" ps -q ai-admin "*) echo "fake-ai-admin" ;;
+  *" inspect "*Health*) echo "healthy" ;;
   *" ps -q "*) : ;;
   *" --status running "*) printf 'ai-engkit-v2\nai-engkit-admin-v2\n' ;;
 esac

@@ -128,6 +128,12 @@ case "$*" in
   *"ps -q ai-dev"*)
     echo "fake-ai-dev-container"
     ;;
+  *"ps -q ai-admin"*)
+    echo "fake-ai-admin-container"
+    ;;
+  *"inspect"*Health*)
+    echo "healthy"
+    ;;
   *"--status running"*)
     printf 'ai-engkit-v2\nai-engkit-admin-v2\n'
     ;;

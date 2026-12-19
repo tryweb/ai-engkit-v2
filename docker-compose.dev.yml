@@ -62,6 +62,16 @@ services:
       OPENCODE_API_KEY: ${OPENCODE_API_KEY:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # Probe the OpenChamber UI on :3000 (200 without auth). start_period
+    # covers entrypoint.d/01-install-packages.sh: brew/bun installs run
+    # before `openchamber serve`, so a slow first boot after recreate is
+    # not reported unhealthy. install/upgrade scripts poll this status.
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:3000/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
     restart: unless-stopped
 
   ai-admin:
