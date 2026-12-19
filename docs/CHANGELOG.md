@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Added
+- Dual-layout support in `upgrade-v2.sh` for directories switched from V1 by `upgrade.sh --to-v2` (which now targets this repository): when the V1 standard pair (`docker-compose.yml` + `.env`, old image, no `v2` project name) coexists with the V2 `.v2` pair, the `.v2` pair is upgraded in place under its existing names with upstream bases bind-transformed to the `.v2` sources, the V1 pair is left untouched, and rollback from a dual-layout backup restores the `.v2` pair without deleting the V1 files. Other standard+legacy combinations still refuse before changing anything. Old-image detection in a dual directory only considers the V2 pair and the staged base, so V1's image never triggers a pin migration.
+- Documented the cross-repository bootstrap in the README: pre-split installs must fetch `upgrade-v2.sh` from this repository once (the on-host old script and the old Admin image cannot cross repositories by themselves); afterwards the host script and the Admin UI track this repository.
+- Admin UI upgrade (`src/admin/lib/upgrade.ts` only; no view/route changes) now applies the same dual-layout bind transform to the fetched compose when the live compose file uses the legacy `.v2` host sources, so a UI upgrade in a V1-switched directory no longer rewrites the `.v2` file with standard-name binds pointing at the V1 pair. Standard installs are passed through unchanged.
 
 ## [2.2.2] - 2026-12-19
 

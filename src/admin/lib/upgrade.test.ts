@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  adaptFetchedComposeForExistingFile,
+  composeUsesLegacyBindSources,
   getEventLog,
   getState,
   mergeEnvFromUpstream,
@@ -12,6 +14,7 @@ import {
   resolveBackupRetention,
   runUpgrade,
   subscribe,
+  transformComposeBindsForLegacySources,
   type UpgradeDeps,
 } from "./upgrade";
 import type { ExecResult } from "./docker";
@@ -295,6 +298,82 @@ describe("pollAiDevHealth", () => {
     });
     expect(result).toBe(false);
     expect(checks).toBeGreaterThan(0);
+  });
+});
+
+describe("dual-layout bind adaptation", () => {
+  const STANDARD_FETCHED = [
+    "services:",
+    "  ai-dev:",
+    "    image: ghcr.io/tryweb/ai-engkit-v2:latest",
+    "    env_file:",
+    "      - path: .env",
+    "  ai-admin:",
+    "    volumes:",
+    "      - ./.env:/opt/ai-engkit/.env:rw",
+    "      - ./docker-compose.yml:/opt/ai-engkit/compose.yml:rw",
+    "",
+  ].join("\n");
+  const LEGACY_EXISTING = [
+    "name: v2",
+    "services:",
+    "  ai-dev:",
+    "    env_file:",
+    "      - path: .env.v2",
+    "  ai-admin:",
+    "    volumes:",
+    "      - ./.env.v2:/opt/ai-engkit/.env:rw",
+    "      - ./docker-compose.v2.yml:/opt/ai-engkit/compose.yml:rw",
+    "",
+  ].join("\n");
+
+  test("detects legacy bind sources and ignores standard ones", () => {
+    expect(composeUsesLegacyBindSources(LEGACY_EXISTING)).toBe(true);
+    expect(composeUsesLegacyBindSources(STANDARD_FETCHED)).toBe(false);
+    expect(composeUsesLegacyBindSources("services:\n  ai-dev:\n    image: x\n")).toBe(false);
+  });
+
+  test("transform rewrites the three host sources, keeps targets, and is idempotent", () => {
+    const transformed = transformComposeBindsForLegacySources(STANDARD_FETCHED);
+    expect(transformed).toContain("- path: .env.v2\n");
+    expect(transformed).toContain("- ./.env.v2:/opt/ai-engkit/.env:rw\n");
+    expect(transformed).toContain("- ./docker-compose.v2.yml:/opt/ai-engkit/compose.yml:rw\n");
+    expect(transformed).not.toContain("- ./.env:");
+    expect(transformed).not.toContain("- ./docker-compose.yml:");
+    expect(transformComposeBindsForLegacySources(transformed)).toBe(transformed);
+  });
+
+  test("adapt leaves the fetched compose untouched without legacy existing binds", () => {
+    expect(adaptFetchedComposeForExistingFile(STANDARD_FETCHED, null)).toBe(STANDARD_FETCHED);
+    expect(adaptFetchedComposeForExistingFile(STANDARD_FETCHED, STANDARD_FETCHED)).toBe(STANDARD_FETCHED);
+    expect(adaptFetchedComposeForExistingFile(STANDARD_FETCHED, LEGACY_EXISTING)).toContain(
+      "- ./.env.v2:/opt/ai-engkit/.env:rw\n",
+    );
+  });
+
+  test("runUpgrade writes bind-transformed compose in a dual-layout directory", async () => {
+    const world = makeWorld({ fetchComposeText: async () => STANDARD_FETCHED });
+    try {
+      writeFileSync(world.composeFile, LEGACY_EXISTING);
+      expect(await runUpgrade(world.deps)).toBe(true);
+      const written = readFileSync(world.composeFile, "utf-8");
+      expect(written).toContain("- ./.env.v2:/opt/ai-engkit/.env:rw\n");
+      expect(written).toContain("- ./docker-compose.v2.yml:/opt/ai-engkit/compose.yml:rw\n");
+      expect(written).toContain("- path: .env.v2\n");
+      expect(written).not.toContain("- ./.env:");
+    } finally {
+      world.cleanup();
+    }
+  });
+
+  test("runUpgrade writes the fetched compose verbatim in a standard directory", async () => {
+    const world = makeWorld({ fetchComposeText: async () => STANDARD_FETCHED });
+    try {
+      expect(await runUpgrade(world.deps)).toBe(true);
+      expect(readFileSync(world.composeFile, "utf-8")).toBe(STANDARD_FETCHED);
+    } finally {
+      world.cleanup();
+    }
   });
 });
 

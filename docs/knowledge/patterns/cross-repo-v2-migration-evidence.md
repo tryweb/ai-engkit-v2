@@ -108,10 +108,36 @@ jq, pin parsing) all run before any rename.
   `test-compose-isolation.sh` fails identically on the clean tree in the
   dev container (pre-existing environment issue, unrelated).
 
+## Addendum: Dual Layout (V1-Switched Directories)
+
+A directory switched from V1 by `upgrade.sh --to-v2` differs from a pure
+legacy install: the V1 standard pair (`docker-compose.yml` + `.env`) stays
+for rollback next to the V2 `.v2` pair, and renames are impossible there —
+converting to standard names would overwrite V1's files and break the
+rollback contract. Since the V1 switch now fetches its V2 compose and
+`upgrade-v2.sh` from this repository, such directories carry new-repository
+content under the `.v2` names. `upgrade-v2.sh` therefore accepts that one
+combination (standard pair identified as V1 by content: old image, no
+`name: v2`; `.v2` compose is a v2 project) as the dual layout: no rename
+conversion, upstream bases bind-transformed to the `.v2` sources
+(targets unchanged), old-image pin detection scoped to the `.v2` pair and
+the staged base (V1's image must never trigger a pin migration), and
+rollback keeps the V1 pair. Every other standard+legacy combination still
+refuses before changing anything. Covered offline by the dual cases in
+`test/test-latest-migration-flow.sh` (upgrade, overlay, rollback, ambiguous
+refusal); the V1 side is covered by `test-v1-to-v2-new-repo-target.sh` in
+the V1 repository. The transform sed lines exist in both scripts and must
+be kept in sync. The Admin UI upgrade applies the same adaptation in
+`src/admin/lib/upgrade.ts` (`adaptFetchedComposeForExistingFile`, keyed on
+the live compose file's bind sources, no view/route changes), because
+otherwise a UI upgrade in a dual directory would write standard-name binds
+back into the `.v2` host file.
+
 ## Related Files
 
 - `upgrade-v2.sh` — `detect_legacy_layout`, `convert_legacy_layout`,
-  `refresh_compose_from_staged`, legacy-aware `rollback`
+  `refresh_compose_from_staged`, legacy-aware `rollback`,
+  `standard_pair_is_v1`, `transform_compose_binds_for_dual_layout`
 - `docs/knowledge/patterns/standard-name-fresh-install-verification.md` —
   publish-order/mirror technique used for this run
 - `docs/knowledge/patterns/fresh-install-v2-e2e-evidence.md` — `.195`

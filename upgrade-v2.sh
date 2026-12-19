@@ -10,6 +10,14 @@
 # renamed to the standard names, any AI_ENGKIT_VERSION pin migrated to
 # latest, then upgraded as above. Fresh installs use install-v2.sh.
 #
+# Dual layout (V1 installs switched with upgrade.sh --to-v2): the same
+# directory still carries the V1 docker-compose.yml/.env for rollback next
+# to the V2 docker-compose.v2.yml/.env.v2 pair. That pair keeps its .v2
+# names (they are the rollback contract with V1), so downloaded upstream
+# bases are bind-transformed to the .v2 source names instead of renamed.
+# The standard pair is identified as V1 (old image, no `name: v2`) and is
+# never read or written by this script in that layout.
+#
 # Design (mirrors upgrade.sh's safety properties):
 #   * non-interactive  * backup-first  * merge-only env  * explicit pull
 #   * idempotent       * rollback instructions printed
@@ -31,6 +39,10 @@ UPSTREAM_COMPOSE_FILE="docker-compose.yml"
 LEGACY_LAYOUT=0
 LEGACY_IMAGE=0
 LEGACY_CONVERTED=0
+# Dual layout: V1 standard pair + V2 .v2 pair coexist (see header). Set by
+# detect_legacy_layout(); the .v2 names stay and upstream bases are
+# bind-transformed (transform_compose_binds_for_dual_layout) instead.
+DUAL_LAYOUT=0
 PROJECT="v2"
 ADMIN_DATA_DIR="admin-data-v2"
 BACKUP_PREFIX="backup_v2_"
@@ -250,21 +262,76 @@ guard_line() {
 # download / version migration / merge / recreate) takes over. An install
 # that already uses the new repository image is never treated as legacy
 # image-wise, so its explicit version pin is preserved as before.
+#
+# Dual layout exception: a V1 install switched by upgrade.sh --to-v2 keeps
+# the V1 standard pair (docker-compose.yml + .env, old image, no project
+# name) for rollback next to the V2 .v2 pair. That combination is
+# unambiguous (the standard file is V1's, identified by content), so it is
+# accepted as-is: COMPOSE_FILE/ENV_FILE point at the .v2 pair, no rename
+# conversion runs, and downloaded bases are bind-transformed to the .v2
+# source names. Any other standard+legacy combination still refuses.
+
+# True when compose file $1 uses the old repository image (the trailing
+# colon deliberately excludes ghcr.io/tryweb/ai-engkit-v2:).
+compose_uses_old_image() {
+    [ -f "$1" ] && grep -Eq '^[[:space:]]*image:[[:space:]]*"?ghcr\.io/tryweb/ai-engkit:' "$1"
+}
+# True when compose file $1 pins the Compose project name to v2.
+compose_is_v2_project() {
+    [ -f "$1" ] && grep -Eq '^[[:space:]]*name:[[:space:]]*"?v2"?[[:space:]]*$' "$1"
+}
+# True when compose file $1 references either ai-engkit image repository.
+compose_mentions_ai_engkit_image() {
+    [ -f "$1" ] && grep -Eq '^[[:space:]]*image:[[:space:]]*"?ghcr\.io/tryweb/ai-engkit(-v2)?:' "$1"
+}
+# True when the standard pair present in this directory is a V1 install:
+# old-repository image and no v2 project name. Such files are the V1
+# rollback contract in a dual-layout directory and must never be touched.
+standard_pair_is_v1() {
+    [ -f "$UPSTREAM_COMPOSE_FILE" ] && [ -f ".env" ] \
+        && compose_uses_old_image "$UPSTREAM_COMPOSE_FILE" \
+        && ! compose_is_v2_project "$UPSTREAM_COMPOSE_FILE"
+}
+# Rewrite the bind/env sources of an upstream (standard-name) compose base
+# in place ($1) to the legacy .v2 source names, for dual-layout installs
+# whose on-disk V2 pair keeps those names. Only host-side sources change;
+# the in-container targets (/opt/ai-engkit/.env, /opt/ai-engkit/compose.yml)
+# stay exactly as upstream defines them, so the Admin mounts line up.
+transform_compose_binds_for_dual_layout() {
+    # Returns non-zero on failure so callers can refuse with their own
+    # cleanup (e.g. removing a partially staged overlay base).
+    local target="$1" tmp
+    tmp=$(mktemp) || return 1
+    if sed \
+        -e 's|^\([[:space:]]*- path:[[:space:]]*\)\.env$|\1.env.v2|' \
+        -e 's|^\([[:space:]]*- \)\./\.env:/opt/ai-engkit/\.env:|\1./.env.v2:/opt/ai-engkit/.env:|' \
+        -e 's|^\([[:space:]]*- \)\./docker-compose\.yml:/opt/ai-engkit/compose\.yml:|\1./docker-compose.v2.yml:/opt/ai-engkit/compose.yml:|' \
+        "$target" > "$tmp" && cat "$tmp" > "$target"; then
+        rm -f "$tmp"
+        return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
 detect_legacy_layout() {
     LEGACY_LAYOUT=0
     LEGACY_IMAGE=0
     LEGACY_CONVERTED=0
+    DUAL_LAYOUT=0
     local has_std_c=0 has_leg_c=0 has_std_e=0 has_leg_e=0 f
     [ -f "$UPSTREAM_COMPOSE_FILE" ] && has_std_c=1
     [ -f "$LEGACY_COMPOSE_FILE" ] && has_leg_c=1
     [ -f ".env" ] && has_std_e=1
     [ -f "$LEGACY_ENV_FILE" ] && has_leg_e=1
-    for f in "$UPSTREAM_COMPOSE_FILE" "$LEGACY_COMPOSE_FILE" "./$ADMIN_DATA_DIR/upgrade-base.yml"; do
-        if [ -f "$f" ] && grep -Eq '^[[:space:]]*image:[[:space:]]*"?ghcr\.io/tryweb/ai-engkit:' "$f"; then
-            LEGACY_IMAGE=1
-        fi
-    done
-    if [ "$has_leg_c" = "1" ] || [ "$has_leg_e" = "1" ]; then
+    if [ "$has_leg_c" = "1" ] && [ "$has_leg_e" = "1" ] \
+        && [ "$has_std_c" = "1" ] && [ "$has_std_e" = "1" ] \
+        && standard_pair_is_v1 \
+        && { compose_is_v2_project "$LEGACY_COMPOSE_FILE" || compose_mentions_ai_engkit_image "$LEGACY_COMPOSE_FILE"; }; then
+        DUAL_LAYOUT=1
+        COMPOSE_FILE="$LEGACY_COMPOSE_FILE"
+        ENV_FILE="$LEGACY_ENV_FILE"
+        info "Dual layout detected: V1 standard pair ($UPSTREAM_COMPOSE_FILE/.env, kept untouched for rollback) + V2 legacy pair ($LEGACY_COMPOSE_FILE/$LEGACY_ENV_FILE); upgrading the .v2 pair in place under its existing names"
+    elif [ "$has_leg_c" = "1" ] || [ "$has_leg_e" = "1" ]; then
         if [ "$has_std_c" = "1" ] || [ "$has_std_e" = "1" ]; then
             fail "Both standard ($UPSTREAM_COMPOSE_FILE/.env) and legacy ($LEGACY_COMPOSE_FILE/$LEGACY_ENV_FILE) layouts are present; refusing to guess which is authoritative. Keep only the layout the running containers were created from (see the com.docker.compose.project.config_files label) and re-run. No files were changed."
         fi
@@ -275,6 +342,22 @@ detect_legacy_layout() {
         COMPOSE_FILE="$LEGACY_COMPOSE_FILE"
         ENV_FILE="$LEGACY_ENV_FILE"
         info "Legacy V2 layout detected ($LEGACY_COMPOSE_FILE + $LEGACY_ENV_FILE); it will be backed up, converted to $UPSTREAM_COMPOSE_FILE + .env, and upgraded"
+    fi
+    # Old-image scan: in a dual layout the standard file is V1's and always
+    # matches the old-image pattern, so only the V2 pair (and the staged
+    # base) may contribute. Everywhere else the standard file counts too.
+    if [ "$DUAL_LAYOUT" = "1" ]; then
+        for f in "$LEGACY_COMPOSE_FILE" "./$ADMIN_DATA_DIR/upgrade-base.yml"; do
+            if compose_uses_old_image "$f"; then LEGACY_IMAGE=1; fi
+        done
+    elif [ "$has_leg_c" = "1" ]; then
+        for f in "$LEGACY_COMPOSE_FILE" "./$ADMIN_DATA_DIR/upgrade-base.yml"; do
+            if compose_uses_old_image "$f"; then LEGACY_IMAGE=1; fi
+        done
+    else
+        for f in "$UPSTREAM_COMPOSE_FILE" "$LEGACY_COMPOSE_FILE" "./$ADMIN_DATA_DIR/upgrade-base.yml"; do
+            if compose_uses_old_image "$f"; then LEGACY_IMAGE=1; fi
+        done
     fi
     if [ "$LEGACY_IMAGE" = "1" ]; then
         info "Old-repository image ghcr.io/tryweb/ai-engkit detected; AI_ENGKIT_VERSION will be migrated to latest"
@@ -319,9 +402,20 @@ convert_legacy_layout() { # $1 = backup dir created by backup_files()
 }
 
 refresh_compose_from_staged() {
-    # Overlay-mode legacy conversion only: the staged (new) base replaces the
-    # converted legacy compose so no old-repository image reference remains in
-    # an active host file. Non-legacy overlay runs never call this.
+    # Overlay-mode legacy conversion: the staged (new) base replaces the
+    # converted legacy compose so no old-repository image reference remains
+    # in an active host file. Dual layout: the staged base (already
+    # bind-transformed at download) refreshes the .v2 host file instead;
+    # the V1 standard file is never the target. Non-legacy overlay runs
+    # never call this.
+    if [ "$DUAL_LAYOUT" = "1" ]; then
+        cp "./$ADMIN_DATA_DIR/upgrade-base.yml" "./$LEGACY_COMPOSE_FILE" \
+            || fail "Cannot refresh $LEGACY_COMPOSE_FILE from the staged base in the dual layout; the staged base remains authoritative for this upgrade"
+        chmod 644 "./$LEGACY_COMPOSE_FILE"
+        chown 1000:1000 "./$LEGACY_COMPOSE_FILE" 2>/dev/null || true
+        ok "$LEGACY_COMPOSE_FILE refreshed from the staged new-repository base (dual layout)"
+        return 0
+    fi
     cp "./$ADMIN_DATA_DIR/upgrade-base.yml" "./$UPSTREAM_COMPOSE_FILE" \
         || fail "Cannot refresh $UPSTREAM_COMPOSE_FILE from the staged base; the staged base remains authoritative for this upgrade"
     chmod 644 "./$UPSTREAM_COMPOSE_FILE"
@@ -438,6 +532,14 @@ overlay_download_staging() {
     if ! download "$REPO_URL/$UPSTREAM_COMPOSE_FILE" "$OVERLAY_STAGING_BASE" || [ ! -s "$OVERLAY_STAGING_BASE" ]; then
         overlay_staging_fail "Failed to download $UPSTREAM_COMPOSE_FILE, please check network connection"
     fi
+    # Dual layout: the staged base must keep the .v2 bind sources, because
+    # its relative binds resolve against this directory, where ./.env and
+    # ./docker-compose.yml belong to the V1 install, not to V2.
+    if [ "$DUAL_LAYOUT" = "1" ]; then
+        if ! transform_compose_binds_for_dual_layout "$OVERLAY_STAGING_BASE"; then
+            overlay_staging_fail "Failed to transform downloaded base binds for the dual layout"
+        fi
+    fi
 
     local project_dir
     project_dir="$(pwd)"
@@ -533,6 +635,12 @@ update_compose() {
     header "5. Updating $COMPOSE_FILE"
     echo "  Downloading latest $UPSTREAM_COMPOSE_FILE..."
     if download "$REPO_URL/$UPSTREAM_COMPOSE_FILE" "${COMPOSE_FILE}.new" && [ -s "${COMPOSE_FILE}.new" ]; then
+        # Dual layout: the downloaded standard-name base must bind the .v2
+        # pair, not the V1 standard pair sharing this directory.
+        if [ "$DUAL_LAYOUT" = "1" ] && ! transform_compose_binds_for_dual_layout "${COMPOSE_FILE}.new"; then
+            rm -f "${COMPOSE_FILE}.new"
+            fail "Failed to transform downloaded compose binds for the dual layout; $COMPOSE_FILE unchanged"
+        fi
         mv "${COMPOSE_FILE}.new" "$COMPOSE_FILE"
         ok "$COMPOSE_FILE updated"
     else
@@ -723,10 +831,18 @@ rollback() {
     # docker-compose.v2.yml — and remove the standard-name files the
     # conversion created, so no ambiguous standard+legacy pair remains. The
     # generic restore below then copies backup/<legacy> onto the legacy names.
+    # Dual-layout exception: when the standard pair still present belongs to
+    # a coexisting V1 install (old image, no v2 project name), those files
+    # are V1's rollback contract, NOT conversion output — leave them alone.
     if [ -f "${backup_dir}/${LEGACY_ENV_FILE}" ] && [ -f "${backup_dir}/${LEGACY_COMPOSE_FILE}" ]; then
         info "Legacy-layout backup detected; restoring $LEGACY_COMPOSE_FILE/$LEGACY_ENV_FILE names"
-        if [ "$COMPOSE_FILE" != "$LEGACY_COMPOSE_FILE" ]; then rm -f "$COMPOSE_FILE"; fi
-        if [ "$ENV_FILE" != "$LEGACY_ENV_FILE" ]; then rm -f "$ENV_FILE"; fi
+        if standard_pair_is_v1 && { compose_is_v2_project "${backup_dir}/${LEGACY_COMPOSE_FILE}" || compose_mentions_ai_engkit_image "${backup_dir}/${LEGACY_COMPOSE_FILE}"; }; then
+            DUAL_LAYOUT=1
+            info "Dual layout: keeping V1 standard pair ($UPSTREAM_COMPOSE_FILE/.env) untouched for V1 rollback"
+        else
+            if [ "$COMPOSE_FILE" != "$LEGACY_COMPOSE_FILE" ]; then rm -f "$COMPOSE_FILE"; fi
+            if [ "$ENV_FILE" != "$LEGACY_ENV_FILE" ]; then rm -f "$ENV_FILE"; fi
+        fi
         COMPOSE_FILE="$LEGACY_COMPOSE_FILE"
         ENV_FILE="$LEGACY_ENV_FILE"
         LEGACY_LAYOUT=1
@@ -914,7 +1030,9 @@ main() {
         apply_version_migration "$backup_dir"
         merge_env
         overlay_switch_base
-        [ "$LEGACY_CONVERTED" = "1" ] && refresh_compose_from_staged
+        if [ "$LEGACY_CONVERTED" = "1" ] || [ "$DUAL_LAYOUT" = "1" ]; then
+            refresh_compose_from_staged
+        fi
         apply
     else
         convert_legacy_layout "$backup_dir"

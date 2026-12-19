@@ -74,6 +74,55 @@ export function upstreamEnvExamplePath(): string {
   return ".env.example";
 }
 
+/**
+ * Dual-layout bind adaptation.
+ *
+ * A directory switched from V1 (upgrade.sh --to-v2) keeps the V2 pair as
+ * docker-compose.v2.yml/.env.v2 beside the untouched V1 standard pair, and
+ * that file's admin binds use the .v2 host sources. The upstream asset this
+ * code fetches uses the standard sources (./.env, ./docker-compose.yml);
+ * writing it verbatim there would point the binds at the V1 files. When the
+ * existing compose file already uses the legacy sources, rewrite the same
+ * three source lines in the fetched text (targets unchanged) — the exact
+ * transform the host upgrade-v2.sh applies for dual layouts. Standard
+ * installs (existing file uses standard sources) are passed through
+ * unchanged, as is every install whose compose file cannot be read.
+ */
+export function composeUsesLegacyBindSources(content: string): boolean {
+  return (
+    /^\s*-\s+\.\/docker-compose\.v2\.yml:/m.test(content) ||
+    /^\s*-\s+\.\/\.env\.v2:/m.test(content)
+  );
+}
+
+export function transformComposeBindsForLegacySources(content: string): string {
+  return content
+    .replace(/^(\s*- path:\s*)\.env$/gm, "$1.env.v2")
+    .replace(/^(\s*- )\.\/\.env:(\/opt\/ai-engkit\/\.env:)/gm, "$1./.env.v2:$2")
+    .replace(
+      /^(\s*- )\.\/docker-compose\.yml:(\/opt\/ai-engkit\/compose\.yml:)/gm,
+      "$1./docker-compose.v2.yml:$2",
+    );
+}
+
+export function adaptFetchedComposeForExistingFile(
+  fetched: string,
+  existing: string | null,
+): string {
+  if (!existing || !composeUsesLegacyBindSources(existing)) return fetched;
+  return transformComposeBindsForLegacySources(fetched);
+}
+
+function readTextFileIfPresent(path: string): string | null {
+  try {
+    const st = statSync(path);
+    if (st.isDirectory()) return null;
+    return readFileSync(path, "utf-8");
+  } catch {
+    return null;
+  }
+}
+
 /** BACKUP_RETENTION from .env: positive integer, default 5 (mirrors upgrade.sh). */
 export function resolveBackupRetention(env: EnvVars): number {
   const raw = env.BACKUP_RETENTION;
@@ -482,8 +531,17 @@ export async function runUpgrade(deps: UpgradeDeps = {}): Promise<boolean> {
     // With an overlay the upstream content is staged as the base file instead of
     // overwriting the domain-owned active file, then the effective base+overlay
     // configuration is validated before any container is recreated.
-    const latestCompose = await fetchComposeText();
-    if (latestCompose === null) throw new Error(`Failed to fetch latest ${upstreamComposePath()}`);
+    const fetchedCompose = await fetchComposeText();
+    if (fetchedCompose === null) throw new Error(`Failed to fetch latest ${upstreamComposePath()}`);
+    // Dual layout (V1-switched directories): when the live compose file
+    // binds the legacy .v2 host sources, the fetched standard-name base
+    // must be bind-transformed before it is written/staged — see
+    // adaptFetchedComposeForExistingFile. Standard installs pass through.
+    const existingCandidates = [readTextFileIfPresent(composeFile)];
+    if (overlay.active) existingCandidates.push(readTextFileIfPresent(stagedBaseFile));
+    const existingCompose =
+      existingCandidates.find((c) => c !== null && composeUsesLegacyBindSources(c)) ?? null;
+    const latestCompose = adaptFetchedComposeForExistingFile(fetchedCompose, existingCompose);
     const project = await getProject();
     let effective: EffectiveCompose = {
       overlayActive: false,
