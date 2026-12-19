@@ -1,6 +1,20 @@
 ## [Unreleased]
 
 
+## [2.2.0] - 2026-12-19
+
+### Changed
+- Use `ghcr.io/tryweb/ai-engkit-v2:latest` as the sole promoted V2 stable channel; retain `v2-dev` and versioned release tags.
+- Migrate an explicit legacy `AI_ENGKIT_VERSION=v2` to `latest` during host upgrades while retaining version pins and backups.
+- Update Admin image resolution, update checks, upgrade assets, and release promotion for the new stable channel.
+
+### Fixed
+- Allow installation and upgrade on x86-64 hosts without AVX/AVX2; retain the existing resource checks.
+- Clarify Alpine prerequisites, installation paths, default passwords, and service readiness.
+
+### Tests
+- Cover stable-channel workflows, Admin version selection, and simulated base/overlay upgrade migration.
+
 ## [2.1.7] - 2026-12-18
 
 ### Added
