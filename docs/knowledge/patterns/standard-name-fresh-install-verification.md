@@ -80,10 +80,12 @@ Verify a fresh install (pre- or post-publish) with this sequence:
 
 ## Side Effects / Tradeoffs
 
-- Fresh-only scope is explicit: old-layout installs are not converted and
-  will fail the new `upgrade-v2.sh` guard after `main` lands the rename.
-  That breakage is accepted by the rollout plan (rebuild instead), but it
-  makes the publish order a real operational constraint.
+- Fresh-only scope is explicit: old-layout installs are not converted by
+  the rename itself. (Superseded in part: `upgrade-v2.sh` later gained a
+  backup-first legacy conversion for old-repository installs — see
+  `cross-repo-v2-migration-evidence.md`, verified on `.199`.) The publish
+  order remains a real operational constraint until `main` serves the
+  standard names.
 - A mirror-based pre-publish test runs the currently promoted `:latest`
   image, so it validates layout/install/boot/login/version-detection, not
   the new Admin code live — new Admin code is covered by the unit suite and
