@@ -31,6 +31,10 @@ cell1() {
   # Seed workspace through the daemon: host-path writes are invisible to the
   # V2 container under DooD, so `docker cp` (not cp into a bind) is required
   docker exec ai-engkit-v2dev rm -rf /home/devuser/workspace/.opencode/agents
+  # Fresh containers have no workspace .opencode dir (the entrypoint LSP
+  # seeding that used to create it was removed with Admin LSP management);
+  # docker cp needs the parent to exist.
+  docker exec ai-engkit-v2dev mkdir -p /home/devuser/workspace/.opencode
   docker cp "${repo_root}/.opencode/agents" ai-engkit-v2dev:/home/devuser/workspace/.opencode/agents
 
   # Derive the expected CLI version from the Dockerfile default (the V2

@@ -8,6 +8,7 @@
 
 ### Fixed
 - Admin provider registry no longer leaks phantom keys: `readProviderKeys` returned a shared module-level empty object for missing/corrupt registries that `addProviderKey` mutated in place; it now returns a fresh empty registry per call.
+- V2 CI cell1 agent seeding creates the workspace `.opencode/` parent before `docker cp`; fresh containers no longer seed it (it was an entrypoint LSP-seeding side effect removed with Admin LSP management).
 
 ### Changed
 - Upgrade OpenCode CLI from 2.6.3 to 2.6.4.
