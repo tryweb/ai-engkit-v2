@@ -66,6 +66,9 @@ jobs:
       - name: Compose isolation guard
         run: bash test/test-compose-isolation.sh
 
+      - name: CPU compatibility regression
+        run: bash test/test-v2-no-avx.sh
+
       - name: Version-pin checker regression
         run: bash test/test-check-versions.sh
 

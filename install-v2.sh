@@ -104,10 +104,6 @@ check_system() {
     [ "$CPU_CORES" -lt 2 ] && fail "Requires at least 2 CPU cores"
     [ "$RAM_GB_INT" -lt 2 ] && fail "Requires at least 2 GB RAM (4 GB recommended)"
     [ "$DISK_GB" -lt 30 ] && warn "Less than 30 GB disk free (recommended)"
-    local flags; flags=$(grep -m1 '^flags' /proc/cpuinfo 2>/dev/null || echo "")
-    if ! echo "$flags" | grep -qw 'avx' || ! echo "$flags" | grep -qw 'avx2'; then
-        fail "Unsupported CPU: AVX and AVX2 are required by the OpenCode runtime"
-    fi
     ok "System specifications meet requirements"
 }
 

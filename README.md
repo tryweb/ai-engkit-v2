@@ -26,7 +26,7 @@ Before installing, have:
 
 - Linux x86-64 host with Bash, curl, Docker Engine and the Docker Compose plugin
 - At least 2 CPU cores, 2 GB RAM (4 GB recommended), and 30 GB free disk space (5 GB minimum for upgrades)
-- CPU with AVX and AVX2: the current AI-EngKit installer and upgrader enforce both. This is an AI-EngKit compatibility check, not a claim that current upstream OpenCode universally requires AVX2; non-AVX2 hosts have not been validated with the complete bundled image.
+- Install and upgrade scripts do not require AVX or AVX2. Basic startup and an OpenCode session were observed on a host reporting 0.195 CPU capacity without AVX2; full compatibility coverage on non-AVX2 hosts has not been established.
 
 > **Security warning:** AI-EngKit mounts the Docker socket so agents and the Admin Dashboard can manage sibling containers. This is a high-trust capability, not a security sandbox. Keep the dashboard and services on a trusted network, change all passwords, and read [SECURITY.md](./SECURITY.md) before exposing anything beyond localhost.
 

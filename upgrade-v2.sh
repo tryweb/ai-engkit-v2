@@ -186,10 +186,6 @@ check_system() {
     [ "$RAM_GB_INT" -lt 4 ] && { warn "RAM below recommended 4 GB — continuing"; warnings=1; }
     [ "$DISK_GB" -lt 5 ] && fail "Insufficient disk space (requires at least 5 GB)"
 
-    CPU_FLAGS=$(grep -m1 '^flags' /proc/cpuinfo 2>/dev/null || echo "")
-    if ! echo "$CPU_FLAGS" | grep -qw 'avx' || ! echo "$CPU_FLAGS" | grep -qw 'avx2'; then
-        fail "Unsupported CPU: AVX and AVX2 are required by the OpenCode runtime"
-    fi
     [ "$warnings" -eq 1 ] && warn "System meets minimum requirements" || ok "System specifications meet requirements"
 }
 
