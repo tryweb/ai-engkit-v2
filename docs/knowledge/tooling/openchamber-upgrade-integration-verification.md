@@ -34,6 +34,21 @@ Run this procedure for every OpenChamber upgrade:
    `check_version`/`classify`, then add `"X.Y.Z": PATCHES_V2` with a comment
    naming which guarded file drifted (if any). Unchanged files need no new
    patch table; anchor drift must still fail the build closed.
+1d. **Prove the CLI guard at the seam, not via `openchamber update`.** When the
+   pinned version is already npm-latest, `openchamber update` short-circuits
+   (`you are running the latest version`, exit 0) before reaching
+   `executeUpdate`, so its exit code proves nothing about the guard. Call the
+   guarded seam directly inside the candidate image:
+
+   ```bash
+   docker exec <candidate> bun -e 'const m = await import("/home/devuser/.bun/install/global/node_modules/@openchamber/web/build/server/lib/package-manager.js"); console.log(JSON.stringify(m.executeUpdate("bun", {})))'
+   ```
+
+   Expect the image-managed refusal `{"success":false,"exitCode":1}` with no
+   spawn. Verified 2026-12-19 against `@openchamber/web@2.11.0` in the
+   isolated eval image (v2.2.2 evaluation); the HTTP guard routes likewise
+   sit behind UI auth (401 unauthenticated), so the harness's dynamic 409
+   assertions remain the HTTP-side evidence.
 1c. **Check the OpenCode floor.** OpenChamber release notes state the minimum
    supported OpenCode version (e.g. `2.5.3` → "Bundled OpenCode updated to
    2.2.0, now the minimum supported version"). Never ship an older
