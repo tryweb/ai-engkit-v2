@@ -92,6 +92,28 @@ Filesystem-isolation follow-up, 2026-11-24:
   `46a209cf7051` with that file alone repeated three times (26 pass, 4 fail);
   they are a separate existing test re-entry issue, not evidence of lock
   isolation failure. Do not describe that stress run as passing.
+- Provider-meta re-entry resolved (2026-12-19, Bun 1.4.5): root cause was
+  `readProviderKeys()` returning the module-shared `EMPTY` object for
+  missing/corrupt registries; `addProviderKey()` mutated it in place, so
+  `--rerun-each` rounds 2-3 and any switch to a missing path read phantom
+  keys. Fix: return a fresh `{ providers: {} }` per call
+  (`emptyProviderKeys()`), preserving corrupt-as-empty semantics; no caller
+  changes needed (route/agent callers are read-only, mutators hold a local
+  reference and write it back). Guard: new deterministic
+  `lib/provider-keys.test.ts` (missing-path switching, returned-object
+  mutation, corrupt-file isolation, mutator persistence); its first three
+  cases failed pre-fix in a single run. Same-HEAD pre-fix baseline in the
+  checkout was 28 pass / 14 fail across 42 reruns (the file grew from
+  10 tests at the `46a209cf7051` era to 14, hence the different counts).
+  Post-fix checkout: targeted
+  `bun test --isolate --rerun-each=3 lib/provider-meta.test.ts lib/provider-keys.test.ts`
+  **54 pass, 0 fail**; full `--isolate` and `--parallel=4` **1434 pass,
+  10 skip, 0 fail**; typecheck passes. Rebuilt image `ai-engkit-ai-v2dev`
+  (`fe191d39`) in `/opt/admin`: same 54/54 targeted rerun, full `--isolate`
+  1434 pass / 10 skip / 0 fail, typecheck passes. Do not describe a
+  full-suite `--rerun-each=3` stress run as passing — it was not run.
+  Sibling inventory: `EMPTY_GIT_HOSTING_AUTH_STATE` needs no fix — its
+  types are `readonly` and all callers are read-only.
 
 ## Related Files
 
@@ -101,6 +123,10 @@ Filesystem-isolation follow-up, 2026-11-24:
 - `src/admin/lib/agent-model-reconciler.test.ts`
 - `src/admin/lib/agent-model-reconciler-test-support.ts`
 - `src/admin/lib/agent-model-types.ts`
+- `src/admin/lib/provider-keys.ts`
+- `src/admin/lib/provider-keys.test.ts`
+- `src/admin/lib/provider-meta.ts`
+- `src/admin/lib/provider-meta.test.ts`
 - `src/admin/lib/upgrade.test.ts`
 - `src/admin/agent/commands-restart.test.ts`
 - `bunfig.toml`

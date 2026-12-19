@@ -17,6 +17,7 @@ The Admin test suite runs under Bun and includes tests that mock modules and mut
 - In tests that set `ADMIN_PASSWORD`, save the original value and restore it in `afterAll`; delete it when it was originally unset.
 - Run V2 Admin tests without setting `OMO_ENABLED`; V2 no longer supports a legacy mode.
 - Use local test seams rather than a partial `mock.module()` replacement, and run the V2 Admin suite with `bun test --parallel=4` for worker/per-file module isolation.
+- Read helpers must not return a shared mutable empty singleton: missing/corrupt reads return a fresh object (e.g. `readProviderKeys` returns a new `{ providers: {} }`), because mutators (`addProviderKey`) mutate-then-write the returned value. A shared `EMPTY` leaks phantom keys across registry paths and `--rerun-each` rounds; `lib/provider-keys.test.ts` guards this deterministically without relying on the rerun flag.
 - V2 fixtures must return wrapped `/api/agent`, `/api/provider` and `/api/model` responses and use `routing.json` chains; V1 arrays, `.omo` config and OMO provider caches are not V2 fixtures.
 - Readiness returns `configured` without inference; inference verifies the actual SubAgent request against any configured chain entry, not against the Markdown assignment or a separate V1 model probe.
 - `AgentModelStateSource.readRoutingConfig` is required; do not restore the removed `readAgentModelsConfig` fallback to accommodate old mocks.

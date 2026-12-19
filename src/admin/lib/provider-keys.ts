@@ -29,11 +29,18 @@ export interface ProviderKeysFile {
   providers: Record<string, ProviderKeyEntry>;
 }
 
-const EMPTY: ProviderKeysFile = { providers: {} };
+/**
+ * Fresh empty registry. Callers mutate the returned object before
+ * writeProviderKeys(), so a shared instance would leak keys across
+ * paths/runs — never return a module-level singleton here.
+ */
+function emptyProviderKeys(): ProviderKeysFile {
+  return { providers: {} };
+}
 
 export function readProviderKeys(): ProviderKeysFile {
   const path = providerKeysPath();
-  if (!existsSync(path)) return EMPTY;
+  if (!existsSync(path)) return emptyProviderKeys();
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf-8"));
     if (typeof parsed === "object" && parsed !== null) {
@@ -43,7 +50,7 @@ export function readProviderKeys(): ProviderKeysFile {
   } catch {
     // Corrupt registry file: treat as empty rather than crashing the admin.
   }
-  return EMPTY;
+  return emptyProviderKeys();
 }
 
 export function writeProviderKeys(file: ProviderKeysFile): void {
