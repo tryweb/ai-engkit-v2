@@ -1,12 +1,12 @@
 # ai-engkit V2 host maintenance entry point.
 # Installed as ./Makefile by install-v2.sh (source: Makefile.v2 in the repo).
 # Every target wraps the explicit -f/--env-file flags (same as upgrade-v2.sh's
-# dc()), because the V2 file names (docker-compose.v2.yml, .env.v2) are NOT
-# docker compose defaults: a bare `docker compose up -d` fails with
-# "no configuration file provided", or worse, silently misconfigures when a
-# stray standard-named compose file is present. Always run make from THIS dir.
+# dc()). The file names are the Compose defaults (docker-compose.yml/.env),
+# so a bare `docker compose up -d` in this directory works too; the explicit
+# pins keep the Makefile, the upgrade script, and overlay mode identical.
+# Always run make from THIS dir.
 #
-# Overlay mode: when AI_ENGKIT_COMPOSE_OVERLAY is set in .env.v2 AND a staged
+# Overlay mode: when AI_ENGKIT_COMPOSE_OVERLAY is set in .env AND a staged
 # base exists (created by ./upgrade-v2.sh), operate on base+overlay — the same
 # effective configuration the upgrade script uses. A set-but-unstaged overlay
 # falls back to base-only with a warning; validation itself lives in
@@ -15,22 +15,22 @@
 # at the first unbalanced ), so case arms cannot contain a raw ).
 CP := )
 COMPOSE := $(shell \
-  ref=$$(grep -E '^AI_ENGKIT_COMPOSE_OVERLAY=' .env.v2 2>/dev/null | tail -1 | cut -d= -f2-); \
-  if [ -z "$$ref" ]; then echo "docker compose --env-file .env.v2 -f docker-compose.v2.yml"; \
-  elif [ ! -s admin-data-v2/upgrade-base.yml ]; then echo "docker compose --env-file .env.v2 -f docker-compose.v2.yml"; \
+  ref=$$(grep -E '^AI_ENGKIT_COMPOSE_OVERLAY=' .env 2>/dev/null | tail -1 | cut -d= -f2-); \
+  if [ -z "$$ref" ]; then echo "docker compose --env-file .env -f docker-compose.yml"; \
+  elif [ ! -s admin-data-v2/upgrade-base.yml ]; then echo "docker compose --env-file .env -f docker-compose.yml"; \
   else \
     case "$$ref" in /opt/ai-engkit/extensions/*$(CP) f="./extensions/$${ref#/opt/ai-engkit/extensions/}";; /*$(CP) f="$$ref";; *$(CP) f="./extensions/$$ref";; esac; \
-    echo "docker compose --env-file .env.v2 --project-directory $(CURDIR) -f ./admin-data-v2/upgrade-base.yml -f $$f"; \
+    echo "docker compose --env-file .env --project-directory $(CURDIR) -f ./admin-data-v2/upgrade-base.yml -f $$f"; \
   fi)
 ifeq (,$(findstring --project-directory,$(COMPOSE)))
-$(if $(shell grep -E '^AI_ENGKIT_COMPOSE_OVERLAY=' .env.v2 2>/dev/null | tail -1 | cut -d= -f2-),$(warning AI_ENGKIT_COMPOSE_OVERLAY is set but admin-data-v2/upgrade-base.yml is empty or missing; run ./upgrade-v2.sh first — using base only))
+$(if $(shell grep -E '^AI_ENGKIT_COMPOSE_OVERLAY=' .env 2>/dev/null | tail -1 | cut -d= -f2-),$(warning AI_ENGKIT_COMPOSE_OVERLAY is set but admin-data-v2/upgrade-base.yml is empty or missing; run ./upgrade-v2.sh first — using base only))
 endif
 
 .PHONY: help up down ps logs restart pull status shell upgrade rollback backup-list
 help: ## Show this table
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  make %-12s %s\n", $$1, $$2}'
 
-up: ## Start / recreate (re-reads .env.v2; use after editing it)
+up: ## Start / recreate (re-reads .env; use after editing it)
 	$(COMPOSE) up -d
 down: ## Stop services (volumes kept, no data loss)
 	$(COMPOSE) down
@@ -42,7 +42,7 @@ restart: ## Restart, optionally SVC=ai-dev|ai-admin
 	$(COMPOSE) restart $(SVC)
 pull: ## Pull latest v2 images (no recreate)
 	$(COMPOSE) pull
-status: ## Health overview (ports follow .env.v2 defaults 8002/8082)
+status: ## Health overview (ports follow .env defaults 8002/8082)
 	@curl -sf -m 5 http://localhost:8002/ -o /dev/null && echo "chamber: OK" || echo "chamber: FAIL"
 	@curl -sf -m 5 http://localhost:8082/healthz || echo "admin: FAIL"
 shell: ## Open a shell in the ai-dev container

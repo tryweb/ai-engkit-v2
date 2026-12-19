@@ -1,5 +1,9 @@
 # DooD 模式下的 bind mount 不生效：docker-compose.dev.yml 中的 `./src/admin:/opt/admin` 被 host 端空目錄覆蓋
 
+> **Layout note:** the V2 production files below are now the standard
+> `docker-compose.yml` + `.env` (binds `./.env`, `./docker-compose.yml`);
+> see `docs/knowledge/architecture/v2-env-file-routing.md`.
+
 ## Context
 
 ai-engkit 採用 DooD（Docker-out-of-Docker）模式，`docker compose` 命令經由 `/var/run/docker.sock` 轉發給 **host** 的 Docker daemon 執行。這代表所有 bind mount 的來源路徑都從 **host 的檔案系統**解析，而非 ai-engkit 容器內的檔案系統。

@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Changed
+- Standard Compose naming for fresh installs: `docker-compose.v2.yml` → `docker-compose.yml`, `.env.v2.example` → `.env.example`, production `.env.v2` → `.env`, and dev `docker-compose.v2.dev.yml` → `docker-compose.dev.yml` with its own `.env.dev` env source (always `--env-file .env.dev`, so dev never reads production settings). Admin env resolution is unified on `/opt/ai-engkit/.env`; production/dev projects (`v2`/`v2dev`), containers, ports, and volumes are unchanged. Existing old-layout installs are not converted by this change.
+
 
 ## [2.2.0] - 2026-12-19
 

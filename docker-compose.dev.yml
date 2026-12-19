@@ -1,6 +1,11 @@
 # V2 Dev Compose — build/validation stack for the V2 line.
-# Coexists on one host with V1 prod/dev and the V2 prod stack:
-#   V1 prod 8000/8080 · V1 dev 8001/8081 · V2 prod 8002/8082 · V2 dev 8003/8083.
+# ALWAYS pass the dev env file explicitly:
+#   cp .env.example .env.dev
+#   docker compose --env-file .env.dev -f docker-compose.dev.yml up -d
+# Bare `docker compose -f docker-compose.dev.yml ...` would auto-load ./.env
+# (the production env file) for variable substitution and leak production
+# passwords/settings into dev — .env.dev is the dev stack's only env source.
+# Coexists on one host with the V2 prod stack: V2 prod 8002/8082 · V2 dev 8003/8083.
 # Rationale: opencode #42260 — the V2 binary migrates the shared opencode.db in
 # place and breaks V1, so every V2 volume is suffixed (-v2dev here, -v2 for V2
 # prod) and never shared with V1 prod/dev. Workspace is a NAMED volume
@@ -48,7 +53,7 @@ services:
       - glab-config-v2dev:/home/devuser/.config/glab-cli
       - /var/run/docker.sock:/var/run/docker.sock
     env_file:
-      - path: .env
+      - path: .env.dev
         required: false
     environment:
       OPENCHAMBER_HOST: ${OPENCHAMBER_HOST:-0.0.0.0}
@@ -66,7 +71,7 @@ services:
       - ai-dev
     working_dir: /opt/admin
     env_file:
-      - .env
+      - .env.dev
     command:
       - sh
       - -c
@@ -100,7 +105,7 @@ services:
       - "${ADMIN_V2DEV_PORT:-8083}:8080"
     volumes:
       - admin-data-v2dev:/opt/ai-engkit
-      - ./admin-data/upgrade-base.yml:/opt/ai-engkit/compose-upgrade-base.yml:rw
+      - ./admin-data-v2/upgrade-base.yml:/opt/ai-engkit/compose-upgrade-base.yml:rw
       - ./extensions:/opt/ai-engkit/extensions:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:

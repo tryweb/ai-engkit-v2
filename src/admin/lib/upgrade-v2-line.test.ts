@@ -17,8 +17,8 @@ describe("native V2 image and asset resolution", () => {
 
   test("fetches only V2 assets from the main branch", () => {
     expect(upstreamBase()).toBe("https://raw.githubusercontent.com/tryweb/ai-engkit-v2/main");
-    expect(upstreamComposePath()).toBe("docker-compose.v2.yml");
-    expect(upstreamEnvExamplePath()).toBe(".env.v2.example");
+    expect(upstreamComposePath()).toBe("docker-compose.yml");
+    expect(upstreamEnvExamplePath()).toBe(".env.example");
   });
 
   test("rolling v2-dev resolves to the V2 asset branch", () => {

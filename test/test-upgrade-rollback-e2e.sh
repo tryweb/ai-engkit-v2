@@ -60,8 +60,8 @@ chmod +x "$BIN/docker"
 export PATH="$BIN:$PATH"
 
 # --- sandbox: pre-upgrade state pinned at 2.8.2 ---
-COMPOSE_FILE="docker-compose.v2.yml"
-ENV_FILE=".env.v2"
+COMPOSE_FILE="docker-compose.yml"
+ENV_FILE=".env"
 cat > "$WORK/$COMPOSE_FILE" <<'YML'
 services:
   ai-dev:
@@ -155,26 +155,26 @@ chmod +x "$FLAG_BIN/docker"
 
 SANDBOX="$FLAG_WORK/sandbox"
 mkdir -p "$SANDBOX"
-cat > "$SANDBOX/docker-compose.v2.yml" <<'YML'
+cat > "$SANDBOX/docker-compose.yml" <<'YML'
 services:
   ai-dev:
     build:
       args:
         OPENCHAMBER_VERSION: 2.9.0
 YML
-cat > "$SANDBOX/.env.v2" <<'ENV'
+cat > "$SANDBOX/.env" <<'ENV'
 OPENCHAMBER_VERSION=2.9.0
 BACKUP_RETENTION=5
 ENV
 mkdir -p "$SANDBOX/backup_v2_20261201_000000"
-cat > "$SANDBOX/backup_v2_20261201_000000/docker-compose.v2.yml" <<'YML'
+cat > "$SANDBOX/backup_v2_20261201_000000/docker-compose.yml" <<'YML'
 services:
   ai-dev:
     build:
       args:
         OPENCHAMBER_VERSION: 2.8.2
 YML
-cat > "$SANDBOX/backup_v2_20261201_000000/.env.v2" <<'ENV'
+cat > "$SANDBOX/backup_v2_20261201_000000/.env" <<'ENV'
 OPENCHAMBER_VERSION=2.8.2
 BACKUP_RETENTION=5
 ENV
@@ -196,7 +196,7 @@ if (cd "$SANDBOX" && PATH="$FLAG_BIN:$PATH" AI_ENGKIT_SKIP_HOST_CHECK=1 SKIP_SYS
 else
     pass "--rollback with missing backup dir fails safely"
 fi
-if grep -q "2\.9\.0" "$SANDBOX/docker-compose.v2.yml"; then
+if grep -q "2\.9\.0" "$SANDBOX/docker-compose.yml"; then
     pass "failed rollback leaves broken state untouched"
 else
     fail "failed rollback modified state before validating the backup"
@@ -210,7 +210,7 @@ if (cd "$SANDBOX" && PATH="$FLAG_BIN:$PATH" AI_ENGKIT_SKIP_HOST_CHECK=1 SKIP_SYS
 else
     fail "--rollback exits nonzero on a valid backup"
 fi
-if grep -q "2\.8\.2" "$SANDBOX/docker-compose.v2.yml" && grep -q "2\.8\.2" "$SANDBOX/.env.v2"; then
+if grep -q "2\.8\.2" "$SANDBOX/docker-compose.yml" && grep -q "2\.8\.2" "$SANDBOX/.env"; then
     pass "--rollback restores 2.8.2 compose + env"
 else
     fail "--rollback did not restore 2.8.2 pins"
@@ -224,7 +224,7 @@ SNAPS=( "$SANDBOX"/backup_v2_* )
 SNAP_FOUND=0
 for s in "${SNAPS[@]}"; do
     [ -d "$s" ] || continue
-    if [ "$s" != "$SANDBOX/backup_v2_20261201_000000" ] && grep -q "2\.9\.0" "$s/docker-compose.v2.yml" 2>/dev/null; then
+    if [ "$s" != "$SANDBOX/backup_v2_20261201_000000" ] && grep -q "2\.9\.0" "$s/docker-compose.yml" 2>/dev/null; then
         SNAP_FOUND=1
     fi
 done
@@ -265,9 +265,9 @@ fi
 # No-arg form picks the latest backup.
 LATEST_BACKUP="$SANDBOX/backup_v2_20991231_235959"
 mkdir -p "$LATEST_BACKUP"
-cp "$SANDBOX/backup_v2_20261201_000000/docker-compose.v2.yml" "$LATEST_BACKUP/docker-compose.v2.yml"
-cp "$SANDBOX/backup_v2_20261201_000000/.env.v2" "$LATEST_BACKUP/.env.v2"
-sed -i 's/2\.8\.2/2.9.0/' "$SANDBOX/docker-compose.v2.yml" "$SANDBOX/.env.v2"
+cp "$SANDBOX/backup_v2_20261201_000000/docker-compose.yml" "$LATEST_BACKUP/docker-compose.yml"
+cp "$SANDBOX/backup_v2_20261201_000000/.env" "$LATEST_BACKUP/.env"
+sed -i 's/2\.8\.2/2.9.0/' "$SANDBOX/docker-compose.yml" "$SANDBOX/.env"
 if (cd "$SANDBOX" && PATH="$FLAG_BIN:$PATH" AI_ENGKIT_SKIP_HOST_CHECK=1 SKIP_SYSTEM_CHECK=1 \
     UPGRADE_SELF_UPDATED=1 "$PROJECT_DIR/upgrade-v2.sh" --rollback \
     > "$FLAG_WORK/rollback-latest.log" 2>&1) \

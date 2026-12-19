@@ -3,13 +3,15 @@
 This document collects common AI-EngKit V2 issues and
 their recommended fixes.
 
-> V2 scope: production stack `docker-compose.v2.yml` + `.env.v2`
+> V2 scope: production stack `docker-compose.yml` + `.env`
 > (ports 8002/8082, containers `ai-engkit-v2` / `ai-engkit-admin-v2`,
-> project name `v2`). The V2 dev stack uses `docker-compose.v2.dev.yml`
-> (ports 8003/8083, `CHAMBER_V2DEV_PORT` / `ADMIN_V2DEV_PORT`).
-> Always pass `--env-file .env.v2 -f docker-compose.v2.yml` — or better, use
-> the `make` shortcuts below, which wrap those flags for you.
-> `.env.v2` is a dotfile: use `ls -la` to see it.
+> project name `v2`). The V2 dev stack uses `docker-compose.dev.yml`
+> (ports 8003/8083, `CHAMBER_V2DEV_PORT` / `ADMIN_V2DEV_PORT`) with its own
+> env source `.env.dev` — always pass `--env-file .env.dev` for dev, never
+> bare (a bare dev command auto-loads the production `.env`).
+> For production always pass `--env-file .env -f docker-compose.yml` — or
+> better, use the `make` shortcuts below, which wrap those flags for you.
+> `.env` is a dotfile: use `ls -la` to see it.
 > V1 lives in the separate `tryweb/ai-engkit` repository (ports 8000/8080); this repository's `main` branch is V2.
 
 ## Table of Contents
@@ -38,7 +40,7 @@ flowchart TD
     CHECK_HTTP -->|"No"| CHECK_PORT{"Is the port correct?"}
     CHECK_HTTP -->|"Yes"| CHECK_HEALTH{"Health check?"}
 
-    CHECK_PORT -->|"No"| FIX_PORT["Check .env.v2<br/>CHAMBER_V2_PORT setting"]
+    CHECK_PORT -->|"No"| FIX_PORT["Check .env<br/>CHAMBER_V2_PORT setting"]
     CHECK_PORT -->|"Yes"| CHECK_LOGS_D["Inspect container logs"]
     CHECK_HEALTH -->|"No"| CHECK_PROCESS["Check process state"]
     CHECK_HEALTH -->|"Yes"| CHECK_FUNC["Functional test"]
@@ -62,7 +64,7 @@ flowchart TD
 
 > `make` targets used below (`ps`/`logs`/`status`/`up`/`upgrade`/`rollback`)
 > come from `Makefile.v2` (installed as `./Makefile` by `install-v2.sh`) and
-> already include the `--env-file .env.v2 -f docker-compose.v2.yml` flags.
+> already include the `--env-file .env -f docker-compose.yml` flags.
 > Always run `make` from the install directory. Raw `docker compose` commands
 > in this guide spell the flags out explicitly.
 
@@ -75,7 +77,7 @@ flowchart TD
 ```bash
 # Check container status
 make ps
-# or: docker compose --env-file .env.v2 -f docker-compose.v2.yml ps -a
+# or: docker compose --env-file .env -f docker-compose.yml ps -a
 
 # View error logs
 make logs
@@ -84,13 +86,13 @@ make logs
 **Possible causes and fixes**:
 
 | Cause | Example error | Fix |
-| Port conflict | `Bind for 0.0.0.0:8002 failed: port is already allocated` | Change `CHAMBER_V2_PORT` in `.env.v2`, then `make up` |
+| Port conflict | `Bind for 0.0.0.0:8002 failed: port is already allocated` | Change `CHAMBER_V2_PORT` in `.env`, then `make up` |
 | Image missing | `Error response from daemon: pull access denied` | Run `make pull` |
 | Disk full | `no space left on device` | Clean Docker resources: `docker system prune -a` |
 | Insufficient memory | `container killed` | Increase Docker Desktop memory limits |
 
-If the failure mentions a missing bind source (e.g. `.env.v2`,
-`docker-compose.v2.yml`, or `admin-data-v2/upgrade-base.yml` showing up as a
+If the failure mentions a missing bind source (e.g. `.env`,
+`docker-compose.yml`, or `admin-data-v2/upgrade-base.yml` showing up as a
 directory instead of a file), Docker auto-created an empty directory from a
 missing file bind. Remove the stray directory (`rm -rf <path>`) and restore
 the file — `install-v2.sh` refuses to start in that state and tells you which
@@ -174,8 +176,8 @@ curl -sf http://localhost:${ADMIN_V2_PORT:-8082}/healthz
 # Port is already in use
 netstat -tlnp | grep 8002
 
-# Change .env.v2 (note: restart alone does NOT re-read env — recreate)
-echo "CHAMBER_V2_PORT=8002" >> .env.v2
+# Change .env (note: restart alone does NOT re-read env — recreate)
+echo "CHAMBER_V2_PORT=8002" >> .env
 make up
 
 # Firewall blocked the port (Ubuntu)
@@ -183,7 +185,8 @@ sudo ufw allow 8002/tcp
 ```
 
 > V2 dev stack instead of prod? It listens on 8003/8083 via
-> `CHAMBER_V2DEV_PORT` / `ADMIN_V2DEV_PORT` in `docker-compose.v2.dev.yml`.
+> `CHAMBER_V2DEV_PORT` / `ADMIN_V2DEV_PORT` in `docker-compose.dev.yml`,
+> read from `.env.dev` (`docker compose --env-file .env.dev ...`).
 
 ### A Nested Project Started Inside the Container Is Not Reachable from the Host
 
@@ -356,7 +359,7 @@ docker exec ai-engkit-v2 docker ps
 
 # If access is denied, add devuser to the docker group
 docker exec -u root ai-engkit-v2 usermod -aG docker devuser
-docker compose --env-file .env.v2 -f docker-compose.v2.yml restart ai-dev
+docker compose --env-file .env -f docker-compose.yml restart ai-dev
 ```
 
 ## Web UI Issues
@@ -368,15 +371,15 @@ docker compose --env-file .env.v2 -f docker-compose.v2.yml restart ai-dev
 docker exec ai-engkit-v2 env | grep OPENCHAMBER_UI_PASSWORD
 
 # Reset password (then recreate so the container picks it up)
-echo "OPENCHAMBER_UI_PASSWORD=[REDACTED:API key param]" >> .env.v2
-docker compose --env-file .env.v2 -f docker-compose.v2.yml up -d --force-recreate
+echo "OPENCHAMBER_UI_PASSWORD=[REDACTED:API key param]" >> .env
+docker compose --env-file .env -f docker-compose.yml up -d --force-recreate
 # service name, not container name, for compose subcommands:
-# docker compose --env-file .env.v2 -f docker-compose.v2.yml restart ai-dev
+# docker compose --env-file .env -f docker-compose.yml restart ai-dev
 ```
 
 Password precedence for a fresh `install-v2.sh` run: shell environment >
-existing `.env.v2` > interactive prompt. Re-runs never overwrite a password
-already stored in `.env.v2`. The Admin Dashboard password is `ADMIN_PASSWORD`
+existing `.env` > interactive prompt. Re-runs never overwrite a password
+already stored in `.env`. The Admin Dashboard password is `ADMIN_PASSWORD`
 (same precedence); the example file ships it empty — it must be set to a
 deployment-specific value.
 
@@ -416,7 +419,7 @@ graph LR
 curl http://localhost:${CHAMBER_V2_PORT:-8002}/health | jq .
 
 # View container logs
-docker compose --env-file .env.v2 -f docker-compose.v2.yml logs --tail 50 ai-dev
+docker compose --env-file .env -f docker-compose.yml logs --tail 50 ai-dev
 # or: make logs SVC=ai-dev
 ```
 
@@ -461,7 +464,7 @@ docker inspect ai-engkit-v2 --format '{{.HostConfig.NanoCpus}}'
 ### Increase Resource Limits
 
 ```yaml
-# docker-compose.v2.yml
+# docker-compose.yml
 services:
   ai-dev:
     deploy:
@@ -539,10 +542,10 @@ make up
 ## Upgrade and Rollback
 
 `upgrade-v2.sh` is backup-first: every run (upgrade or rollback) snapshots
-`docker-compose.v2.yml`, `.env.v2` (merge-only — your values are never
+`docker-compose.yml`, `.env` (merge-only — your values are never
 overwritten), `admin-data-v2/upgrade-base.yml`, and OpenChamber settings into
 `backup_v2_<timestamp>/`, then prunes old backups beyond `BACKUP_RETENTION`
-(default 5). Env merge only *adds* keys from newer `.env.v2.example` files.
+(default 5). Env merge only *adds* keys from newer `.env.example` files.
 
 ```bash
 # Formal upgrade (backup -> update -> recreate)
@@ -570,7 +573,7 @@ Upgrade/rollback must run on the Docker host from the install directory
 `AI_ENGKIT_SKIP_HOST_CHECK=1` is set for tests). To skip the hardware
 preflight in constrained environments: `SKIP_SYSTEM_CHECK=1`.
 
-> Domain overlays: set `AI_ENGKIT_COMPOSE_OVERLAY=<file>` in `.env.v2` (file
+> Domain overlays: set `AI_ENGKIT_COMPOSE_OVERLAY=<file>` in `.env` (file
 > lives in `./extensions/`). `upgrade-v2.sh` validates it against the same
 > allowlist as the Admin resolver, stages the upstream base, and recreates
 > with base+overlay; `--rollback` restores the overlay file and staged base
@@ -604,17 +607,17 @@ graph LR
 ```bash
 # Follow logs in real time
 make logs
-# or: docker compose --env-file .env.v2 -f docker-compose.v2.yml logs -f
+# or: docker compose --env-file .env -f docker-compose.yml logs -f
 
 # View logs for a specific service (service name, not container name)
 make logs SVC=ai-dev
 make logs SVC=ai-admin
 
 # View recent logs
-docker compose --env-file .env.v2 -f docker-compose.v2.yml logs --tail 100
+docker compose --env-file .env -f docker-compose.yml logs --tail 100
 
 # Export logs to a file
-docker compose --env-file .env.v2 -f docker-compose.v2.yml logs > debug.log 2>&1
+docker compose --env-file .env -f docker-compose.yml logs > debug.log 2>&1
 ```
 
 ### Enter the Container for Debugging
@@ -662,7 +665,7 @@ make down
 make up
 
 # Full reset (delete all data — V2 project only touches -v2 volumes)
-docker compose --env-file .env.v2 -f docker-compose.v2.yml down -v
+docker compose --env-file .env -f docker-compose.yml down -v
 docker system prune -a
 make up
 ```
@@ -671,7 +674,7 @@ make up
 
 | Error code | Possible cause | Fix |
 |---------|---------|---------|
-| `EADDRINUSE` | Port already in use | Change `CHAMBER_V2_PORT` / `ADMIN_V2_PORT` in `.env.v2` |
+| `EADDRINUSE` | Port already in use | Change `CHAMBER_V2_PORT` / `ADMIN_V2_PORT` in `.env` |
 | `EACCES` | Insufficient permissions | Check file and directory permissions |
 | `ENOENT` | File not found | Confirm the path is correct |
 | `ENOMEM` | Not enough memory | Increase Docker memory limits |
@@ -683,7 +686,7 @@ make up
 1. **Collect diagnostics**:
    ```bash
    make ps > diagnostics.txt
-   docker compose --env-file .env.v2 -f docker-compose.v2.yml logs >> diagnostics.txt
+   docker compose --env-file .env -f docker-compose.yml logs >> diagnostics.txt
    docker stats --no-stream >> diagnostics.txt
    ```
 

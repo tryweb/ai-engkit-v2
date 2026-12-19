@@ -1,8 +1,8 @@
 # Domain Compose Overlay
 
 > V2 line: fully supported (`upgrade-v2.sh`, Admin upgrade/restart paths, and
-> host `Makefile`). Concrete paths below are the V2 ones (`.env.v2`,
-> `docker-compose.v2.yml`, `admin-data-v2/`, `backup_v2_*`).
+> host `Makefile`). Concrete paths below are the V2 ones (`.env`,
+> `docker-compose.yml`, `admin-data-v2/`, `backup_v2_*`).
 > V1 reference: [main branch docs](https://github.com/tryweb/ai-engkit/blob/main/docs/DOMAIN_COMPOSE_OVERLAY.md).
 
 AI-EngKit owns the upstream base Compose file. A domain deployment can own
@@ -23,7 +23,7 @@ only keeps `ai-dev` attached to the overlay's declared networks/volumes.
 
 ## Configuration
 
-Set one value in the installation `.env.v2` (mirrored into upgrades; the Admin
+Set one value in the installation `.env` (mirrored into upgrades; the Admin
 resolver reads the same key):
 
 ```dotenv
@@ -43,7 +43,7 @@ URL: the value is operator-controlled only.
 |---|---|---|
 | `./extensions/` | `/opt/ai-engkit/extensions/` | read-only (created by `install-v2.sh`; `upgrade-v2.sh` requires it to pre-exist and refuses without it) |
 | `./admin-data-v2/upgrade-base.yml` | `/opt/ai-engkit/compose-upgrade-base.yml` | read-write |
-| `./docker-compose.v2.yml` | `/opt/ai-engkit/compose.yml` | read-write (base-only installs) |
+| `./docker-compose.yml` | `/opt/ai-engkit/compose.yml` | read-write (base-only installs) |
 
 `install-v2.sh` creates both host paths before Compose starts; a
 missing bind-mount source for a file is otherwise auto-created as a directory by
@@ -158,12 +158,12 @@ behavior.
 
 Each upgrade backup is mode `0700`: host-side `backup_v2_<timestamp>/`,
 Admin-side `pre-<timestamp>/` under `/opt/ai-engkit/backups`. Sensitive
-files (`.env.v2`, provider keys, OpenChamber settings, overlay content,
+files (`.env`, provider keys, OpenChamber settings, overlay content,
 staged base) are mode `0600`. The backup records the prior staged base and an
 `overlay/` copy plus `overlay-reference.txt` so the effective configuration can
-be reconstructed. No `.env.v2` value or overlay content is written to upgrade logs.
+be reconstructed. No `.env` value or overlay content is written to upgrade logs.
 
-If recreate or health verification fails, AI-EngKit restores the prior `.env.v2`,
+If recreate or health verification fails, AI-EngKit restores the prior `.env`,
 active base, and staged base, then re-runs the previous base-plus-overlay
 configuration. An incomplete rollback is reported inline in the upgrade result.
 Host-side, `./upgrade-v2.sh --rollback [backup-dir]` restores the same set
@@ -182,7 +182,7 @@ When `AI_ENGKIT_COMPOSE_OVERLAY` is set it:
   configuration, and requires `ai-dev`;
 - verifies the target base exposes the `./extensions` and
   `./admin-data-v2/upgrade-base.yml` Admin mounts;
-- backs up the current staged base, overlay content, `.env.v2`, and settings;
+- backs up the current staged base, overlay content, `.env`, and settings;
 - atomically replaces the staged base and recreates `ai-admin` and `ai-dev`
   with `--project-directory <install root> -f <staged base> -f <overlay>`.
 

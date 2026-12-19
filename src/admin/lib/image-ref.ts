@@ -16,7 +16,7 @@ export function resolveStableChannel(): string {
  * Resolve the deployable image reference.
  *
  * Production environments can pin a version via AI_ENGKIT_VERSION in
- * /opt/ai-engkit/.env.v2 (e.g. v2.0.0); unset falls back to the stable
+ * /opt/ai-engkit/.env (e.g. v2.0.0); unset falls back to the stable
  * channel, which moves only on promotion.
  */
 export function resolveImageRef(): string {

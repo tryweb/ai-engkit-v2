@@ -124,7 +124,7 @@ describe("restartManagedOpenCode", () => {
 
   test("falls back to the env file when container env has no server password (prod admin)", async () => {
     // Given: prod admin container is injected with ADMIN_PASSWORD only;
-    // OPENCODE_SERVER_PASSWORD lives in /opt/ai-engkit/.env.v2, not in env.
+    // OPENCODE_SERVER_PASSWORD lives in /opt/ai-engkit/.env, not in env.
     // Mock readEnvFile via env file is FS-dependent, so instead assert the
     // generated script embeds a non-empty auth for the file-backed password:
     // serverPassword() prefers container env, so an empty env must not

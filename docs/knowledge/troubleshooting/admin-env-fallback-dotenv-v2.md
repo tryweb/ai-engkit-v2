@@ -1,5 +1,12 @@
 # Admin resolveEnvPath Must Fall Back to .env When .env.v2 Is Not Mounted
 
+> **Superseded:** production env is now the standard `.env` mounted at
+> `/opt/ai-engkit/.env` on both prod and dev, and `resolveEnvPath()` returns
+> that single path unconditionally — the `.env.v2` preference and fallback
+> described below are retired. See
+> `docs/knowledge/architecture/v2-env-file-routing.md`. Retained as the
+> incident record for the pre-rename layout.
+
 ## Context
 
 The V2 line unified the admin env path on `/opt/ai-engkit/.env.v2`

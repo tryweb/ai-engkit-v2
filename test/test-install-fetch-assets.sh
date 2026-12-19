@@ -11,7 +11,7 @@ set -uo pipefail
 #   - compose + env example are fetched on first install
 #   - upgrade-v2.sh is (re)downloaded every run (V1 parity: install.sh
 #     always refreshes upgrade.sh), and left executable
-#   - an existing .env.v2 (with passwords) is never overwritten
+#   - an existing .env (with passwords) is never overwritten
 # ============================================================
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -47,9 +47,9 @@ SANDBOX="$WORK/sandbox"
 mkdir -p "$UPSTREAM" "$SANDBOX"
 
 # Fake upstream: the three fetchable assets, content = repo files.
-cp "$PROJECT_DIR/docker-compose.v2.yml" "$UPSTREAM/docker-compose.v2.yml"
-cp "$PROJECT_DIR/.env.v2.example" "$UPSTREAM/.env.v2.example" 2>/dev/null \
-    || printf 'ADMIN_PASSWORD=\n' > "$UPSTREAM/.env.v2.example"
+cp "$PROJECT_DIR/docker-compose.yml" "$UPSTREAM/docker-compose.yml"
+cp "$PROJECT_DIR/.env.example" "$UPSTREAM/.env.example" 2>/dev/null \
+    || printf 'ADMIN_PASSWORD=\n' > "$UPSTREAM/.env.example"
 cp "$PROJECT_DIR/upgrade-v2.sh" "$UPSTREAM/upgrade-v2.sh"
 cp "$PROJECT_DIR/Makefile.v2" "$UPSTREAM/Makefile.v2"
 printf '# stale\n' > "$SANDBOX/upgrade-v2.sh"
@@ -57,16 +57,16 @@ printf '# stale\n' > "$SANDBOX/upgrade-v2.sh"
 # Extract the real helpers + fetch_assets (same technique as
 # entrypoint.d/02-init-config.test.sh).
 {
-    sed -n '17,27p' "$PROJECT_DIR/install-v2.sh"
+    sed -n '/^REPO_URL=/,/^fail()/p' "$PROJECT_DIR/install-v2.sh"
     sed -n '/^download()/,/^}/p' "$PROJECT_DIR/install-v2.sh"
     sed -n '/^verify_bind_sources()/,/^}/p' "$PROJECT_DIR/install-v2.sh"
     sed -n '/^fetch_assets()/,/^}/p' "$PROJECT_DIR/install-v2.sh"
 } > "$WORK/fetch.sh"
 
 cat > "$WORK/run.sh" <<'RUNNER'
-COMPOSE_FILE="docker-compose.v2.yml"
-ENV_FILE=".env.v2"
-ENV_EXAMPLE=".env.v2.example"
+COMPOSE_FILE="docker-compose.yml"
+ENV_FILE=".env"
+ENV_EXAMPLE=".env.example"
 ADMIN_DATA_DIR="admin-data-v2"
 # shellcheck disable=SC1091
 source "$1/fetch.sh"
@@ -82,7 +82,7 @@ else
     pass "fetch_assets completes against file:// upstream"
 fi
 
-if [ -f "$SANDBOX/docker-compose.v2.yml" ] && [ -f "$SANDBOX/.env.v2" ]; then
+if [ -f "$SANDBOX/docker-compose.yml" ] && [ -f "$SANDBOX/.env" ]; then
     pass "compose + env example fetched on first install"
 else
     fail "compose or env example missing after fetch_assets"
@@ -94,7 +94,7 @@ else
     fail "upgrade-v2.sh not refreshed to latest executable copy"
 fi
 if [ -f "$SANDBOX/Makefile" ] \
-    && grep -Fq -- "--env-file .env.v2 -f docker-compose.v2.yml" "$SANDBOX/Makefile"; then
+    && grep -Fq -- "--env-file .env -f docker-compose.yml" "$SANDBOX/Makefile"; then
     pass "Makefile fetched with wrapped compose flags"
 else
     fail "Makefile missing or without wrapped compose flags"
@@ -104,7 +104,7 @@ fi
 # wrapped compose invocation, never a bare `docker compose`.
 # (Runs before the rerun section below replaces Makefile with hand content.)
 if command -v make >/dev/null 2>&1; then
-    if make -n -C "$SANDBOX" ps 2>/dev/null | grep -Fq -- "--env-file .env.v2 -f docker-compose.v2.yml ps"; then
+    if make -n -C "$SANDBOX" ps 2>/dev/null | grep -Fq -- "--env-file .env -f docker-compose.yml ps"; then
         pass "make ps expands to wrapped compose flags"
     else
         fail "make ps does not expand to wrapped compose flags"
@@ -113,17 +113,17 @@ else
     echo -e "  ${YELLOW}SKIP${NC} make dry-run: make not installed"
 fi
 
-# Second run: existing .env.v2 (passwords) and Makefile must survive; upgrade refreshes.
-printf '%s\n' 'ADMIN_PASSWORD=keepme' > "$SANDBOX/.env.v2"
+# Second run: existing .env (passwords) and Makefile must survive; upgrade refreshes.
+printf '%s\n' 'ADMIN_PASSWORD=keepme' > "$SANDBOX/.env"
 printf '# stale again\n' > "$SANDBOX/upgrade-v2.sh"
 printf '# touched by hand\n' > "$SANDBOX/Makefile"
 if bash "$WORK/run.sh" "$WORK" > "$WORK/fetch-out2.log" 2>&1 \
-    && grep -qx 'ADMIN_PASSWORD=keepme' "$SANDBOX/.env.v2" \
+    && grep -qx 'ADMIN_PASSWORD=keepme' "$SANDBOX/.env" \
     && cmp -s "$SANDBOX/upgrade-v2.sh" "$PROJECT_DIR/upgrade-v2.sh" \
     && grep -qx '# touched by hand' "$SANDBOX/Makefile"; then
-    pass "rerun preserves .env.v2 passwords and Makefile, still refreshes upgrade-v2.sh"
+    pass "rerun preserves .env passwords and Makefile, still refreshes upgrade-v2.sh"
 else
-    fail "rerun clobbered .env.v2/Makefile or skipped upgrade-v2.sh refresh"
+    fail "rerun clobbered .env/Makefile or skipped upgrade-v2.sh refresh"
 fi
 
 echo ""

@@ -111,7 +111,7 @@ echo "== V2 line mode (CHECK_V2_LINE=1) =="
 
 # The V2 compose is the source of truth for the pins it overrides; the
 # OMO pin is dropped (D1: the v2 line carries no OMO runtime).
-v2_out="$(run_checker_v2 "$FIXTURES/Dockerfile.v2" "$FIXTURES/compose.v2.yml")"
+v2_out="$(run_checker_v2 "$FIXTURES/Dockerfile.v2" "$FIXTURES/compose.dev.yml")"
 [ -n "$v2_out" ] || v2_out='{}'
 assert_eq "v2-openchamber-pin-comes-from-compose" "2.1.1" \
   "$(json_field "$v2_out" '.OPENCHAMBER_VERSION.pinned // "absent"')"

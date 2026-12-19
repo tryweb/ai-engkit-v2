@@ -1,21 +1,23 @@
-# Host Maintenance via Checked-In Makefile (Non-Standard Compose Layout)
+# Host Maintenance via Checked-In Makefile (Standard Compose Layout)
 
 ## Context
 
-V2 production uses non-standard file names (`docker-compose.v2.yml`,
-`.env.v2`) so one host can carry V1 and V2 side by side. Maintainers SSHing
-into the host and typing bare `docker compose up -d` get
-`no configuration file provided: not found` — or worse, a silent
-misconfiguration when a stray standard-named compose file is present
-(`.env` auto-load ignores `.env.v2`, so passwords/ports come up empty).
+V2 production uses the standard Compose file names (`docker-compose.yml`,
+`.env`), so a bare `docker compose up -d` in the install directory works.
+The checked-in `Makefile.v2` (installed as `./Makefile`) is retained so the
+host entry points stay identical to `upgrade-v2.sh`'s `dc()` — explicit
+`--env-file .env -f docker-compose.yml` pins — and so overlay mode is
+tracked automatically. (Before the standard-name rename, the Makefile
+existed because the non-standard names made every bare command fail or
+silently miss the env file; that rationale is retired.)
 
 ## Problem
 
 - Humans need `ps`/`logs`/`restart`/`exec` without memorizing
   `-f`/`--env-file` flags; scripts already wrap them (`dc()`), humans don't.
-- Symlinking standard names (`docker-compose.yml -> docker-compose.v2.yml`)
-  is a trap: `upgrade-v2.sh` replaces the compose file via download-then-`mv`,
-  which would overwrite the symlink itself and orphan the real file.
+- Overlay mode needs a different file list (staged base + overlay with
+  `--project-directory`); without the Makefile each maintainer would have
+  to reconstruct it (or silently run base-only).
 - Minimal host images (Alpine) ship no `make`, so a Makefile entry point
   fails with `make: not found` until `apk add make`.
 
@@ -47,7 +49,7 @@ misconfiguration when a stray standard-named compose file is present
 
 - `status` target hardcodes the default ports (8002/8082); hosts with
   overridden ports need `curl` directly.
-- Password changes still require `make up` (recreate re-reads `.env.v2`);
+- Password changes still require `make up` (recreate re-reads `.env`);
   `make restart` alone does NOT pick up env edits.
 - One more fetched asset means one more download that can fail offline —
   hence warn-and-continue, never fail, for the Makefile.
@@ -56,7 +58,7 @@ misconfiguration when a stray standard-named compose file is present
 
 - Tests: `test/test-install-fetch-assets.sh` 7/7 (file:// upstream runs the
   real `fetch_assets`: first-install fetch, upgrade refresh +x, rerun
-  preserves `.env.v2`/Makefile, `make -n ps` expands to wrapped flags).
+  preserves `.env`/Makefile, `make -n ps` expands to wrapped flags).
 - Observed behavior: on `ai-engkit-v2-199` (Alpine, no make) `make` was
   `apk add`ed (GNU Make 4.4.1); live `make ps` listed both services and
   `make status` returned chamber OK + `{"status":"ok"}`.

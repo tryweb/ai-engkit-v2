@@ -22,7 +22,7 @@ cell1() {
   echo "CELL cell1: no-OMO baseline"
   local repo_root compose
   repo_root="$(cd "$(dirname "$0")/.." && pwd)"
-  compose="docker compose -f ${repo_root}/docker-compose.v2.dev.yml"
+  compose="docker compose --env-file ${repo_root}/.env.dev -f ${repo_root}/docker-compose.dev.yml"
 
   $compose ps --status running --format '{{.Name}}' | grep -q '^ai-engkit-v2dev$'
   $compose ps --status running --format '{{.Name}}' | grep -q '^ai-engkit-admin-v2dev$'
@@ -215,7 +215,7 @@ cell2() {
   echo "CELL cell2: v2 diagnostics without LSP (see trial/CELL2.md)"
   local repo_root compose
   repo_root="$(cd "$(dirname "$0")/.." && pwd)"
-  compose="docker compose -f ${repo_root}/docker-compose.v2.dev.yml"
+  compose="docker compose --env-file ${repo_root}/.env.dev -f ${repo_root}/docker-compose.dev.yml"
 
   $compose ps --status running --format '{{.Name}}' | grep -q '^ai-engkit-v2dev$'
   echo "PASS: ai-engkit-v2dev running"
@@ -297,7 +297,7 @@ cell3() {
   echo "CELL cell3: v2 site diagnostics catalog (see trial/CELL3.md)"
   local repo_root compose catalog key check
   repo_root="$(cd "$(dirname "$0")/.." && pwd)"
-  compose="docker compose -f ${repo_root}/docker-compose.v2.dev.yml"
+  compose="docker compose --env-file ${repo_root}/.env.dev -f ${repo_root}/docker-compose.dev.yml"
   catalog="${repo_root}/.opencode/v2-diagnostics-catalog.json"
 
   $compose ps --status running --format '{{.Name}}' | grep -q '^ai-engkit-v2dev$'

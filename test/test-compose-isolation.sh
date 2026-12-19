@@ -16,10 +16,9 @@ docker compose version >/dev/null 2>&1 || fail "docker compose plugin is unavail
 command -v jq >/dev/null 2>&1 || fail "jq is unavailable"
 command -v rg >/dev/null 2>&1 || fail "rg is unavailable"
 
-# NOTE (v2 branch): this branch is V2-only. The V1 dev stack
-# (docker-compose.dev.yml) and V1 production file (docker-compose.yml) do not
-# exist here, so there is no V1 assertion. Isolation is enforced between the
-# V2 prod and V2 dev stacks below.
+# NOTE: this branch is V2-only. Production is docker-compose.yml (project
+# `v2`) and dev is docker-compose.dev.yml (project `v2dev`); isolation is
+# enforced between the two below, plus the dev env-source guard (.env.dev).
 
 # Legacy hyphenated compose entry points are unscoped by construction.
 if rg -n 'docker-compose (build|down|up|restart)' test/*.sh; then
@@ -43,19 +42,25 @@ fi
 # production network names in test scripts (see test-v2.sh cell1 + the v2
 # admin integration script for the current gateway/base-URL pattern).
 
-# --- V2 line isolation (prod: docker-compose.v2.yml, dev: docker-compose.v2.dev.yml) ---
+# --- V2 line isolation (prod: docker-compose.yml, dev: docker-compose.dev.yml) ---
 # DECISIONS D2: the v2 line must share no mutable state between its own prod
 # and dev stacks. Each V2 compose uses a distinct '<suffix>' named volume
 # set, resolves to its own project, keeps OMO runtime residue out, and does
 # not collide with the sibling V2 stack's volumes/ports.
-# The dev stack requires .env (ai-admin env_file, short syntax); the example
-# file is the only source carried by the branch.
-[ -f .env ] || fail "compose isolation guard needs .env (run: cp .env.v2.example .env)"
+# The dev stack requires .env.dev (ai-admin env_file, short syntax) and is
+# always rendered with --env-file .env.dev so a production .env in the same
+# directory cannot leak into dev interpolation; the example file is the only
+# source carried by the branch.
+[ -f .env.dev ] || fail "compose isolation guard needs .env.dev (run: cp .env.example .env.dev)"
 
 check_v2_compose() { # $1 = file, $2 = expected project, $3 = volume suffix, $4 = forbidden-port regex
   local file="$1" project="$2" suffix="$3" ports_re="$4" json vols
-  json="$(docker compose -f "$file" config --format json)"
-  if [ "$file" = "docker-compose.v2.yml" ]; then
+  if [ "$file" = "docker-compose.dev.yml" ]; then
+    json="$(docker compose --env-file .env.dev -f "$file" config --format json)"
+  else
+    json="$(docker compose -f "$file" config --format json)"
+  fi
+  if [ "$file" = "docker-compose.yml" ]; then
     [ "$(printf '%s' "$json" | jq -r '.services["ai-dev"].image')" = "ghcr.io/tryweb/ai-engkit-v2:${AI_ENGKIT_VERSION:-latest}" ] \
       || fail "V2 production image does not use the independent ai-engkit-v2 GHCR repository and stable latest default"
     [ "$(printf '%s' "$json" | jq -r '.services["ai-admin"].image')" = "ghcr.io/tryweb/ai-engkit-v2:${AI_ENGKIT_VERSION:-latest}" ] \
@@ -88,11 +93,11 @@ check_v2_compose() { # $1 = file, $2 = expected project, $3 = volume suffix, $4 
 # The V2 prod and V2 dev stacks must not share a named volume (disjoint `-v2`
 # / `-v2dev` sets).
 prod_vols="$(
-  docker compose -f docker-compose.v2.yml config --format json \
+  docker compose -f docker-compose.yml config --format json \
     | jq -r '[.services[].volumes[]? | select(.type == "volume") | .source] | unique[]'
 )"
 dev_vols="$(
-  docker compose -f docker-compose.v2.dev.yml config --format json \
+  docker compose --env-file .env.dev -f docker-compose.dev.yml config --format json \
     | jq -r '[.services[].volumes[]? | select(.type == "volume") | .source] | unique[]'
 )"
 while IFS= read -r vol; do
@@ -103,8 +108,28 @@ while IFS= read -r vol; do
 done <<< "$prod_vols"
 
 # V2 prod (8002/8082) must avoid V2 dev (8003/8083).
-check_v2_compose docker-compose.v2.yml     v2     v2     '^(8003|8083)$'
+check_v2_compose docker-compose.yml     v2     v2     '^(8003|8083)$'
 # V2 dev (8003/8083) must avoid V2 prod (8002/8082).
-check_v2_compose docker-compose.v2.dev.yml v2dev  v2dev  '^(8002|8082)$'
+check_v2_compose docker-compose.dev.yml v2dev  v2dev  '^(8002|8082)$'
+
+# Dev env-source guard: with a production .env sitting beside the dev stack,
+# rendering dev via --env-file .env.dev must not leak production values into
+# dev interpolation (bare `docker compose -f docker-compose.dev.yml` would
+# auto-load ./.env — see docker-compose.dev.yml header).
+sentinel_dir="$(mktemp -d)"
+trap 'rm -rf "$sentinel_dir"' EXIT
+cp docker-compose.dev.yml "$sentinel_dir/"
+printf 'ADMIN_PASSWORD=prod-isolation-sentinel\n' > "$sentinel_dir/.env"
+printf 'ADMIN_PASSWORD=dev-isolation-value\n' > "$sentinel_dir/.env.dev"
+sentinel_json="$(docker compose --project-directory "$sentinel_dir" \
+  --env-file "$sentinel_dir/.env.dev" -f "$sentinel_dir/docker-compose.dev.yml" \
+  config --format json)"
+if printf '%s' "$sentinel_json" | grep -q 'prod-isolation-sentinel'; then
+  fail "dev compose leaked the production .env ADMIN_PASSWORD"
+fi
+[ "$(printf '%s' "$sentinel_json" | jq -r '.services["ai-admin"].environment.ADMIN_PASSWORD')" = "dev-isolation-value" ] \
+  || fail "dev compose did not interpolate ADMIN_PASSWORD from .env.dev"
+rm -rf "$sentinel_dir"
+trap - EXIT
 
 printf 'compose isolation: PASS\n'

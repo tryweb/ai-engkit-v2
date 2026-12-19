@@ -161,7 +161,7 @@ aligned avoids stale IDE validation after the plugin moves forward.
 
 > **V2 line: skip OMO entirely.** Do not bump `OH_MY_OPENAGENT_VERSION` and do
 > not touch `.opencode/omo.jsonc.default` — the V2 line carries no OMO runtime
-> (the `docker-compose.v2.dev.yml` default is a dead parameter). The script already
+> (the `docker-compose.dev.yml` default is a dead parameter). The script already
 > omits the OMO row in V2 mode.
 
 ### 3b. Apply Updates on the V2 line
@@ -170,7 +170,7 @@ Version pins are single-sourced from the Dockerfile `ARG` defaults; the v2
 compose file forwards bare build-arg keys (host env wins when set, Dockerfile
 default otherwise). **Do not add version defaults to the compose file** — bump
 the Dockerfile `ARG` exactly as in §3 (same `sed` flow), and leave
-`docker-compose.v2.dev.yml` untouched (its bare keys need no edit).
+`docker-compose.dev.yml` untouched (its bare keys need no edit).
 
 After changing `OPENCHAMBER_VERSION`, re-run `check-versions.sh json` in V2
 mode: the `BUN_VERSION` target derives from the new OpenChamber tag. Also
@@ -181,7 +181,7 @@ stack; the script's locked-pair guard only sees what you feed it.
 ### 4. Build the Dev Image
 
 ```bash
-docker compose -p dev -f docker-compose.dev.yml build ai-dev
+docker compose --env-file .env.dev -p dev -f docker-compose.dev.yml build ai-dev
 ```
 
 > **V2 line:** build the V2 image instead, with the `v2-b` builder (the
@@ -203,7 +203,7 @@ If the build fails, report the error to the user and stop. Do not proceed.
 Start the dev container and run tests:
 
 ```bash
-docker compose -p dev -f docker-compose.dev.yml up -d
+docker compose --env-file .env.dev -p dev -f docker-compose.dev.yml up -d
 
 # Wait for container to be ready
 for i in $(seq 1 30); do
@@ -215,7 +215,7 @@ done
 sleep 5
 
 # Resolve the ai-dev service inside the dev project; do not depend on Compose listing order.
-CONTAINER=$(docker compose -p dev -f docker-compose.dev.yml ps -q ai-dev 2>/dev/null)
+CONTAINER=$(docker compose --env-file .env.dev -p dev -f docker-compose.dev.yml ps -q ai-dev 2>/dev/null)
 
 # Run tests
 ./test/run-tests.sh "$CONTAINER"

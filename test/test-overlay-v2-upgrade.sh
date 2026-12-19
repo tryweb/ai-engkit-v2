@@ -79,11 +79,11 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$dest" ] || exit 0
 case "$url" in
-  *docker-compose.v2.yml)
+  *docker-compose.yml)
     base="${FAKE_BASE_YML:-}"
     [ -n "$base" ] || base='services: {}'
     printf '%s' "$base" > "$dest" ;;
-  *.env.v2.example) printf 'BACKUP_RETENTION=5\n# noop\n' > "$dest" ;;
+  *.env.example) printf 'BACKUP_RETENTION=5\n# noop\n' > "$dest" ;;
   *) : > "$dest" ;;
 esac
 exit 0
@@ -112,13 +112,13 @@ make_install() {
   local d="$1" overlay_env="$2"
   mkdir -p "$d/extensions" "$d/admin-data-v2"
   cp "$PROJECT_DIR/upgrade-v2.sh" "$d/upgrade-v2.sh"
-  printf 'services:\n  ai-dev:\n    image: old-domain\n' > "$d/docker-compose.v2.yml"
+  printf 'services:\n  ai-dev:\n    image: old-domain\n' > "$d/docker-compose.yml"
   printf 'services:\n  ai-dev:\n    image: prior-base\n' > "$d/admin-data-v2/upgrade-base.yml"
   printf 'services:\n  ai-dev:\n    environment:\n      FOO: bar\n' > "$d/extensions/ep.yml"
   {
     printf 'BACKUP_RETENTION=5\nCHAMBER_V2_PORT=8002\n'
     [ -n "$overlay_env" ] && printf 'AI_ENGKIT_COMPOSE_OVERLAY=%s\n' "$overlay_env"
-  } > "$d/.env.v2"
+  } > "$d/.env"
 }
 
 run_upgrade() {
@@ -144,9 +144,9 @@ fi
 [ -f "$D/admin-data-v2/upgrade-base.yml" ] && grep -q "new-upstream" "$D/admin-data-v2/upgrade-base.yml" \
     && pass "staged base switched into admin-data-v2/upgrade-base.yml" \
     || fail "staged base not switched"
-grep -q "new-upstream" "$D/docker-compose.v2.yml" \
+grep -q "new-upstream" "$D/docker-compose.yml" \
     && fail "base-only compose file should stay untouched in overlay mode" \
-    || pass "docker-compose.v2.yml untouched in overlay mode"
+    || pass "docker-compose.yml untouched in overlay mode"
 BACKUP=$(find "$D" -maxdepth 1 -type d -name 'backup_v2_*' | sort | tail -1)
 if [ -n "$BACKUP" ] && [ -f "$BACKUP/overlay/ep.yml" ] && [ -f "$BACKUP/overlay-reference.txt" ] \
     && [ -f "$BACKUP/compose-upgrade-base.yml" ]; then
@@ -182,7 +182,7 @@ grep -q "unsupported ai-dev field" "$D/out.log" \
 [ ! -e "$D/admin-data-v2/upgrade-base.yml.staging" ] \
     && pass "staging file cleaned up after refusal" \
     || fail "staging file left behind after refusal"
-grep -q "old-domain" "$D/docker-compose.v2.yml" \
+grep -q "old-domain" "$D/docker-compose.yml" \
     && pass "compose file untouched by refused upgrade" \
     || fail "compose file modified by refused upgrade"
 
@@ -230,19 +230,19 @@ if run_upgrade "$D"; then
 else
     fail "base-only upgrade failed"; tail -5 "$D/out.log"
 fi
-grep -q "new-upstream" "$D/docker-compose.v2.yml" \
-    && pass "base-only path updates docker-compose.v2.yml" \
+grep -q "new-upstream" "$D/docker-compose.yml" \
+    && pass "base-only path updates docker-compose.yml" \
     || fail "base-only path did not update compose file"
 
 # ── Rollback from an overlay backup ──
 D="$WORK/rb"; make_install "$D" "ep.yml"
 BACKUP_RB="$D/backup_v2_20261201_000000"
 mkdir -p "$BACKUP_RB/overlay"
-printf 'services:\n  ai-dev:\n    image: old-upstream\n' > "$D/docker-compose.v2.yml"
+printf 'services:\n  ai-dev:\n    image: old-upstream\n' > "$D/docker-compose.yml"
 printf 'services:\n  ai-dev:\n    image: old-staged\n' > "$BACKUP_RB/compose-upgrade-base.yml"
 printf 'services:\n  ai-dev:\n    environment:\n      FROMBACKUP: "1"\n' > "$BACKUP_RB/overlay/ep.yml"
 printf 'ep.yml\n%s\n' "$D/extensions/ep.yml" > "$BACKUP_RB/overlay-reference.txt"
-printf 'BACKUP_RETENTION=5\n' > "$D/.env.v2"
+printf 'BACKUP_RETENTION=5\n' > "$D/.env"
 if (cd "$D" && PATH="$BIN:$PATH" SKIP_SYSTEM_CHECK=1 UPGRADE_SELF_UPDATED=1 AI_ENGKIT_SKIP_HOST_CHECK=1 \
     FAKE_DOCKER_LOG="$D/docker.log" FAKE_BASE_YML="$BASE_YML" \
     DEFAULT_OVERLAY_JSON="$DEFAULT_OVERLAY_JSON" DEFAULT_MERGED_JSON="$DEFAULT_MERGED_JSON" \
@@ -266,7 +266,7 @@ if command -v make >/dev/null 2>&1; then
     MD="$WORK/make"
     mkdir -p "$MD/admin-data-v2" "$MD/extensions"
     cp "$PROJECT_DIR/Makefile.v2" "$MD/Makefile"
-    printf 'BACKUP_RETENTION=5\nAI_ENGKIT_COMPOSE_OVERLAY=ep.yml\n' > "$MD/.env.v2"
+    printf 'BACKUP_RETENTION=5\nAI_ENGKIT_COMPOSE_OVERLAY=ep.yml\n' > "$MD/.env"
     printf 'services:\n  ai-dev:\n    image: staged\n' > "$MD/admin-data-v2/upgrade-base.yml"
     printf 'services:\n  ai-dev:\n    environment:\n      FOO: bar\n' > "$MD/extensions/ep.yml"
     if make -n -C "$MD" ps 2>/dev/null | grep -Fq -- "-f ./admin-data-v2/upgrade-base.yml -f ./extensions/ep.yml ps"; then
@@ -275,7 +275,7 @@ if command -v make >/dev/null 2>&1; then
         fail "make did not expand base+overlay flags"
     fi
     rm -f "$MD/admin-data-v2/upgrade-base.yml"
-    if make -n -C "$MD" ps 2>/dev/null | grep -Fq -- "-f docker-compose.v2.yml ps"; then
+    if make -n -C "$MD" ps 2>/dev/null | grep -Fq -- "-f docker-compose.yml ps"; then
         pass "make falls back to base-only without staged base"
     else
         fail "make fallback broken"

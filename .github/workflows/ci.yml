@@ -57,8 +57,8 @@ jobs:
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Create .env for Compose
-        run: cp .env.v2.example .env
+      - name: Create .env.dev for Compose
+        run: cp .env.example .env.dev
 
       - name: Install Compose guard dependencies
         run: sudo apt-get update && sudo apt-get install -y ripgrep
@@ -84,10 +84,10 @@ jobs:
       - name: Deferred legacy config importer regression
         run: bash test/test-migrate-omo-to-native.sh
 
-      # Pins come from docker-compose.v2.dev.yml (single source of truth for the
+      # Pins come from docker-compose.dev.yml (single source of truth for the
       # V2 line: OpenCode 2 CLI package/version, OpenChamber 2.x, no OMO).
       - name: Build V2 image
-        run: docker compose -f docker-compose.v2.dev.yml build ai-dev
+        run: docker compose --env-file .env.dev -f docker-compose.dev.yml build ai-dev
 
       - name: V2 image smoke (CLI + baked plugins)
         run: |
@@ -140,13 +140,13 @@ jobs:
       - name: Load V2 image
         run: docker load -i /tmp/image-v2.tar
 
-      - name: Create .env for Compose
-        run: cp .env.v2.example .env
+      - name: Create .env.dev for Compose
+        run: cp .env.example .env.dev
         # NOTE: V2 diagnostics packages (BREW/BUN_PACKAGES) now default in
-        # .env.v2.example itself (single source); no per-CI append needed.
+        # .env.example itself (single source); no per-CI append needed.
 
       - name: Start V2 integration stack
-        run: docker compose -f docker-compose.v2.dev.yml up --no-build -d
+        run: docker compose --env-file .env.dev -f docker-compose.dev.yml up --no-build -d
 
       - name: Wait for V2 services
         run: |
@@ -158,7 +158,7 @@ jobs:
             sleep 2
           done
           echo "::error::V2 OpenChamber or Admin did not become ready"
-          docker compose -f docker-compose.v2.dev.yml logs --tail=50 || true
+          docker compose --env-file .env.dev -f docker-compose.dev.yml logs --tail=50 || true
           exit 1
 
       - name: V2 runtime and diagnostics cells
@@ -180,11 +180,11 @@ jobs:
 
       - name: V2 integration logs
         if: always()
-        run: docker compose -f docker-compose.v2.dev.yml logs --tail=80 || true
+        run: docker compose --env-file .env.dev -f docker-compose.dev.yml logs --tail=80 || true
 
       - name: Teardown
         if: always()
-        run: docker compose -f docker-compose.v2.dev.yml down -v --remove-orphans || true
+        run: docker compose --env-file .env.dev -f docker-compose.dev.yml down -v --remove-orphans || true
 
   scan-v2:
     name: V2 Vulnerability Scan

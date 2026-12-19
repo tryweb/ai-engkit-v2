@@ -40,7 +40,7 @@ const REAL_DEPS: AiDevRestartDeps = {
 
 // Password for managed-server basic auth. Container env first (compose
 // injects it on stacks that do), then the env file resolveEnvPath() selects
-// (.env.v2 on prod, .env fallback on v2dev). The old code read only the
+// (/opt/ai-engkit/.env on both prod and dev). The old code read only the
 // container env, so prod admin — injected with ADMIN_PASSWORD alone —
 // probed with an empty password: every health check 401'd for the full
 // 180s window while the server itself was already healthy.

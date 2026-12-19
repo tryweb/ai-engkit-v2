@@ -14,18 +14,19 @@ When the user asks to release, follow these steps in order:
 ### 1. Ensure the V2 Dev Stack Is Running
 
 This repository is on the **V2 line**, which ships only the V2 dev stack:
-`docker-compose.v2.dev.yml` with containers `ai-engkit-v2dev` (main) and
+`docker-compose.dev.yml` with containers `ai-engkit-v2dev` (main) and
 `ai-engkit-admin-v2dev` (admin), published on ports `8003` (OpenChamber) and
-`8083` (admin health). The V1 stack (`docker-compose.dev.yml`, `ai-engkit-dev`)
+`8083` (admin health). The V1 stack (container `ai-engkit-dev`)
 no longer exists on this branch — do not look for it.
 
 Clear any inherited admin password before Compose resolves the compose file.
 This prevents a production/staging shell export from overriding the dev test
-password; Compose will then read the repository `.env` when present, otherwise
-use its documented `testadmin123` fallback.
+password; Compose will then read `.env.dev` (passed explicitly with
+`--env-file .env.dev`) when present, otherwise use its documented
+`testadmin123` fallback. Never point the dev stack at a production `.env`.
 
 This only controls Compose/container environment. The persistent Admin data
-volume may already contain `/opt/ai-engkit/.env.v2`, which takes precedence for
+volume may already contain `/opt/ai-engkit/.env`, which takes precedence for
 V2 authentication. The live integration script deliberately ignores
 `ADMIN_PASSWORD`; it resolves the persisted password or accepts an explicit
 `ADMIN_PASSWORD_TEST` override. If the persisted credential is not
@@ -36,11 +37,11 @@ V2 authentication. The live integration script deliberately ignores
 unset ADMIN_PASSWORD
 ```
 
-Compose needs a `.env`; seed it from the V2 template when missing (CI does the
-same via `cp .env.v2.example .env`):
+Compose needs a `.env.dev`; seed it from the template when missing (CI does the
+same via `cp .env.example .env.dev`):
 
 ```bash
-[ -f .env ] || cp .env.v2.example .env
+[ -f .env.dev ] || cp .env.example .env.dev
 ```
 
 Check whether the stack is up:
@@ -57,9 +58,9 @@ for CI:
 
 ```bash
 echo "[release] V2 dev stack not running. Starting..."
-docker compose -f docker-compose.v2.dev.yml up --no-build -d
+docker compose --env-file .env.dev -f docker-compose.dev.yml up --no-build -d
 # If no image exists yet, build once (slow / may stall on this host):
-# docker compose -f docker-compose.v2.dev.yml up --build -d
+# docker compose --env-file .env.dev -f docker-compose.dev.yml up --build -d
 ```
 
 Then wait for both containers and for the services to answer. Sibling-container
@@ -84,14 +85,14 @@ for i in $(seq 1 30); do
     echo "[release] ERROR: Containers failed to start after 30s."
     echo "[release] ai-engkit-v2dev status: ${DEV_STATUS:-not found}"
     echo "[release] ai-engkit-admin-v2dev status: ${ADMIN_STATUS:-not found}"
-    docker compose -f docker-compose.v2.dev.yml logs --tail=20
+    docker compose --env-file .env.dev -f docker-compose.dev.yml logs --tail=20
     exit 1
   fi
   sleep 2
 done
 
 # Reachability: localhost first, then the bridge gateway (DooD sibling shell).
-NET_NAME=$(docker compose -f docker-compose.v2.dev.yml config --format json 2>/dev/null \
+NET_NAME=$(docker compose --env-file .env.dev -f docker-compose.dev.yml config --format json 2>/dev/null \
   | jq -r '.networks.default.name // "v2dev_default"')
 GW=$(docker network inspect "$NET_NAME" --format '{{range .IPAM.Config}}{{.Gateway}}{{end}}' 2>/dev/null)
 if ! curl -sf -m 5 -o /dev/null "$BASE_CHAMBER/"; then
@@ -123,7 +124,7 @@ bash test/test-check-versions.sh
 # === 1. V2 image build (CI build-v2) ===
 # May be unreliable on the DooD dev host (see the dood-image-build-stalls note);
 # when it cannot run locally, CI builds the image on the runner instead.
-docker compose -f docker-compose.v2.dev.yml build ai-dev
+docker compose --env-file .env.dev -f docker-compose.dev.yml build ai-dev
 
 # === 2. V2 integration cells + admin HTTP smoke (CI test-v2) ===
 # Needs the stack from step 1. test-v2.sh falls back to the bridge gateway
@@ -505,8 +506,9 @@ After push, inform the user:
 - Use semver format: `v{MAJOR}.{MINOR}.{PATCH}`
 - If no previous tag exists, use `v0.0.0` as the calculation base and create
   the first release as `v0.0.1`, matching CI and dependency-update automation.
-- **V2 line only**: the dev stack is `docker-compose.v2.dev.yml`
-  (`ai-engkit-v2dev` / `ai-engkit-admin-v2dev`); the V1 helpers
-  (`run-tests.sh`, `test-admin.sh`, `test-admin-ui.sh`, `docker-compose.dev.yml`)
+- **V2 line only**: the dev stack is `docker-compose.dev.yml`
+  (`ai-engkit-v2dev` / `ai-engkit-admin-v2dev`, env source `.env.dev` —
+  always pass `--env-file .env.dev`); the V1 helpers
+  (`run-tests.sh`, `test-admin.sh`, `test-admin-ui.sh`)
   do not apply. Do not set `OMO_ENABLED`; the V2 Admin has no legacy mode.
 - **Publish branch is `v2`**, not `main`.

@@ -1,5 +1,10 @@
 # V2 Dev Bring-Up Pitfalls (v2dev stack)
 
+> **Layout note (supersedes file-name claims below):** the dev compose is
+> now `docker-compose.dev.yml` with env source `.env.dev`, and the Admin
+> reads the unified `/opt/ai-engkit/.env` on dev too (no `.env.v2`).
+> See `docs/knowledge/architecture/v2-env-file-routing.md`.
+
 ## Context
 
 `docker-compose.v2.dev.yml` builds one image (`ai-engkit-ai-v2dev`, bakes
@@ -15,7 +20,7 @@ Fresh `up -d` fails or loops in four independent ways:
    despite `required: false` on the service entries. Create a minimal
    gitignored `.env` (`ADMIN_PASSWORD=...`) before the first up.
 2. **File bind becomes a directory on the host** — if the daemon-side host
-   path for `./admin-data/upgrade-base.yml` is absent, the daemon creates a
+   path for `./admin-data-v2/upgrade-base.yml` is absent, the daemon creates a
    **directory**, and the admin entrypoint dies with
    `cannot create .../compose-upgrade-base.yml: Is a directory`, restarting
    forever. Fix the host path (regular empty file), then also check the

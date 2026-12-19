@@ -45,7 +45,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 case "$url" in
-  */docker-compose.v2.yml)
+  */docker-compose.yml)
     if [ "${FAKE_CURL_FAIL_COMPOSE:-0}" = 1 ]; then exit 22; fi
     # Distinct new repository fixture proves the downloaded compose is used.
     cat > "$dest" <<'YAML'
@@ -54,7 +54,7 @@ services:
     image: fixture/new-repo:${AI_ENGKIT_VERSION:-latest}
 YAML
     ;;
-  */.env.v2.example) printf 'BACKUP_RETENTION=5\n' > "$dest" ;;
+  */.env.example) printf 'BACKUP_RETENTION=5\n' > "$dest" ;;
   *) : > "$dest" ;;
 esac
 exit 0
@@ -65,12 +65,12 @@ make_install() {
   local d="$1" overlay="${2:-}"
   mkdir -p "$d/admin-data-v2"
   cp "$PROJECT_DIR/upgrade-v2.sh" "$d/upgrade-v2.sh"
-  printf 'services:\n  ai-dev:\n    image: fixture/old-repo:v2\n' > "$d/docker-compose.v2.yml"
+  printf 'services:\n  ai-dev:\n    image: fixture/old-repo:v2\n' > "$d/docker-compose.yml"
   printf 'services:\n  ai-dev:\n    image: fixture/old-repo:v2\n' > "$d/admin-data-v2/upgrade-base.yml"
   {
     printf 'BACKUP_RETENTION=5\nAI_ENGKIT_VERSION=v2\n'
     [ -n "$overlay" ] && printf 'AI_ENGKIT_COMPOSE_OVERLAY=%s\n' "$overlay"
-  } > "$d/.env.v2"
+  } > "$d/.env"
   if [ -n "$overlay" ]; then
     mkdir -p "$d/extensions"
     printf 'services:\n  ai-dev:\n    environment:\n      FIXTURE: yes\n' > "$d/extensions/$overlay"
@@ -94,13 +94,13 @@ for mode in base overlay; do
   if run_upgrade "$D"; then pass "$mode upgrade completed"; else fail "$mode upgrade failed"; tail -8 "$D/out.log"; continue; fi
   BACKUP="$(find "$D" -maxdepth 1 -type d -name 'backup_v2_*' -print -quit)"
   if [ -n "$BACKUP" ] &&
-     grep -q 'fixture/old-repo:v2' "$BACKUP/docker-compose.v2.yml" &&
-     grep -q 'AI_ENGKIT_VERSION=v2' "$BACKUP/.env.v2"; then
+     grep -q 'fixture/old-repo:v2' "$BACKUP/docker-compose.yml" &&
+     grep -q 'AI_ENGKIT_VERSION=v2' "$BACKUP/.env"; then
     pass "$mode backup preserves old compose and env"
   else fail "$mode backup missing original env/compose"; fi
-  grep -qx 'AI_ENGKIT_VERSION=latest' "$D/.env.v2" &&
+  grep -qx 'AI_ENGKIT_VERSION=latest' "$D/.env" &&
     pass "$mode env explicitly migrated to latest" || fail "$mode env migration missing"
-  grep -q 'fixture/new-repo:' "$D/docker-compose.v2.yml" &&
+  grep -q 'fixture/new-repo:' "$D/docker-compose.yml" &&
     { [ "$mode" = base ] && pass "$mode uses downloaded new repository compose fixture" || true; } ||
     { [ "$mode" = base ] && fail "$mode did not switch to new repository compose"; }
   if [ "$mode" = overlay ]; then
@@ -109,23 +109,23 @@ for mode in base overlay; do
     grep -Fq -- '-f ./admin-data-v2/upgrade-base.yml -f' "$D/docker.log" &&
       pass "$mode pull selects staged base plus overlay" || fail "$mode pull did not select staged base plus overlay"
   else
-    grep -Fq -- '-f docker-compose.v2.yml pull' "$D/docker.log" &&
+    grep -Fq -- '-f docker-compose.yml pull' "$D/docker.log" &&
       pass "$mode pull selects downloaded base compose" || fail "$mode pull did not select downloaded compose"
   fi
   if [ "$mode" = overlay ]; then
     grep -q 'fixture/new-repo:\${AI_ENGKIT_VERSION:-latest}' "$D/admin-data-v2/upgrade-base.yml" &&
       pass "$mode staged compose keeps dynamic version tag" || fail "$mode staged compose interpolation missing"
   else
-    grep -q 'fixture/new-repo:\${AI_ENGKIT_VERSION:-latest}' "$D/docker-compose.v2.yml" &&
+    grep -q 'fixture/new-repo:\${AI_ENGKIT_VERSION:-latest}' "$D/docker-compose.yml" &&
       pass "$mode compose keeps dynamic version tag" || fail "$mode compose interpolation missing"
   fi
 done
 
 # A distinct explicit pin must not be rewritten by the migration.
 D="$WORK/pinned"; make_install "$D"
-sed -i 's/AI_ENGKIT_VERSION=v2/AI_ENGKIT_VERSION=v2.7.3/' "$D/.env.v2"
+sed -i 's/AI_ENGKIT_VERSION=v2/AI_ENGKIT_VERSION=v2.7.3/' "$D/.env"
 if run_upgrade "$D" &&
-   grep -qx 'AI_ENGKIT_VERSION=v2.7.3' "$D/.env.v2"; then
+   grep -qx 'AI_ENGKIT_VERSION=v2.7.3' "$D/.env"; then
   pass "explicit non-legacy version pin remains unchanged"
 else fail "explicit non-legacy version pin was changed"; fi
 
@@ -136,8 +136,8 @@ if run_upgrade "$D" 1; then
 else
   pass "failed compose download is refused"
 fi
-grep -qx 'AI_ENGKIT_VERSION=v2' "$D/.env.v2" &&
-  grep -q 'fixture/old-repo:v2' "$D/docker-compose.v2.yml" &&
+grep -qx 'AI_ENGKIT_VERSION=v2' "$D/.env" &&
+  grep -q 'fixture/old-repo:v2' "$D/docker-compose.yml" &&
   pass "failure leaves original env and compose intact" ||
   fail "failure mutated original env or compose"
 [ -n "$(find "$D" -maxdepth 1 -type d -name 'backup_v2_*' -print -quit)" ] &&

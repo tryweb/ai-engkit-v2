@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # upgrade-v2.sh — upgrade an existing V2-line installation.
 #
-# The V2 line is a separate release line from V1 (main): it runs
-# docker-compose.v2.yml (production, pull) with .env.v2 and disjoint `-v2`
-# volumes, and shares NO mutable state with V1 (trial/DECISIONS.md D2).
+# It runs docker-compose.yml (production, pull; standard Compose name) with
+# .env and disjoint `-v2` volumes, and shares NO mutable state with the dev
+# stack (trial/DECISIONS.md D2).
 #
-# This script upgrades ONLY a V2 installation. For a V1 installation (main,
-# docker-compose.yml + .env) run upgrade.sh from the main branch.
+# This script upgrades ONLY a V2 installation in this layout (fresh installs
+# via install-v2.sh). Older layouts are not converted here.
 #
 # Design (mirrors upgrade.sh's safety properties):
 #   * non-interactive  * backup-first  * merge-only env  * explicit pull
@@ -14,9 +14,9 @@
 set -euo pipefail
 
 REPO_URL="https://raw.githubusercontent.com/tryweb/ai-engkit-v2/main"
-COMPOSE_FILE="docker-compose.v2.yml"
-ENV_FILE=".env.v2"
-ENV_EXAMPLE=".env.v2.example"
+COMPOSE_FILE="docker-compose.yml"
+ENV_FILE=".env"
+ENV_EXAMPLE=".env.example"
 PROJECT="v2"
 ADMIN_DATA_DIR="admin-data-v2"
 BACKUP_PREFIX="backup_v2_"
@@ -106,9 +106,10 @@ download() {
 }
 
 # V2 Compose invocations always pin the compose file and env file explicitly:
-# `docker compose` defaults to docker-compose.yml/.env, neither of which the V2
-# line uses. In overlay mode COMPOSE_ARGS carries the staged base + overlay
-# instead of the static files below.
+# the names are the Compose defaults (docker-compose.yml/.env), and pinning
+# keeps the host script, the Makefile, and the Admin recreate path identical.
+# In overlay mode COMPOSE_ARGS carries the staged base + overlay instead of
+# the static files below.
 dc() {
     if [ "${#COMPOSE_ARGS[@]}" -gt 0 ]; then
         docker compose "${COMPOSE_ARGS[@]}" "$@"
@@ -119,7 +120,7 @@ dc() {
 
 # --- DooD contract -----------------------------------------------------------
 # The V2 production stack keeps file-level host bind mounts that the Admin UI
-# upgrade path requires (see the docker-compose.v2.yml header). Those binds only
+# upgrade path requires (see the docker-compose.yml header). Those binds only
 # resolve correctly when `docker compose` runs on the Docker host: a container
 # cannot resolve this install directory's host sources, so the host daemon would
 # auto-create empty directories and break ai-admin (EISDIR / HTTP 500). Refuse to
@@ -199,8 +200,8 @@ check_docker() {
     ok "Docker + Compose + daemon ready"
 }
 
-# DECISIONS D2: refuse to run a V2 upgrade in a V1 directory, and warn if V1
-# volumes exist on the host (V2 must never read or clobber V1 state).
+# DECISIONS D2: refuse to run outside a V2 install directory, and warn if
+# legacy V1 volumes exist on the host (V2 must never read or clobber them).
 guard_line() {
     # $1 = 1 to also require bind-source files to already exist (upgrade
     # path). Rollback passes 0: it restores the files from backup first and
@@ -208,9 +209,6 @@ guard_line() {
     local require_exist="${1:-1}"
     header "3. Verifying a V2 installation"
     if [ ! -f "$COMPOSE_FILE" ]; then
-        if [ -f "docker-compose.yml" ]; then
-            fail "This looks like a V1 install (docker-compose.yml, no $COMPOSE_FILE). Run the V1 upgrade from the main branch instead."
-        fi
         fail "No $COMPOSE_FILE in $(pwd). Run this from a V2 install directory, or use install-v2.sh for a fresh install."
     fi
     local v1_vols
@@ -812,7 +810,7 @@ main() {
         echo "     (opencode.db is restored automatically by --rollback; manual restore needs ai-dev stopped + WAL/SHM cleanup)"
     fi
     echo
-    info "The V2 line shares no state with V1; a V1↔V2 switch needs fresh volumes."
+    info "The V2 line shares no state with the dev stack; a prod↔dev switch needs fresh volumes."
 }
 
 main "$@"

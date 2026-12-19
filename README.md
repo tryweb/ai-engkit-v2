@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/tryweb/ai-engkit-v2/main/install-v2
 
 On Alpine Linux, install missing prerequisites first with `apk add bash curl`; `make` enables the maintenance shortcuts below, and `jq` is needed for overlay upgrades. The installer checks system requirements, downloads the Compose file, env example, `upgrade-v2.sh`, and host `Makefile`, creates persistent volumes, and starts the services.
 
-**Set all three passwords:** the example already sets `OPENCHAMBER_UI_PASSWORD=chamber` and `OPENCODE_SERVER_PASSWORD=devonly`, so a fresh install does **not** prompt for those values. It prompts for `ADMIN_PASSWORD` if unset. Before exposing the services, change the example passwords in `.env.v2` and run `make up` (or `docker compose --env-file .env.v2 -f docker-compose.v2.yml up -d --force-recreate`). The prompt reads from `/dev/tty`, so an interactive terminal is required when a password is missing.
+**Set all three passwords:** the example already sets `OPENCHAMBER_UI_PASSWORD=chamber` and `OPENCODE_SERVER_PASSWORD=devonly`, so a fresh install does **not** prompt for those values. It prompts for `ADMIN_PASSWORD` if unset. Before exposing the services, change the example passwords in `.env` and run `make up` (or `docker compose --env-file .env -f docker-compose.yml up -d --force-recreate`). The prompt reads from `/dev/tty`, so an interactive terminal is required when a password is missing.
 
 After installation:
 
@@ -51,7 +51,7 @@ After installation:
 
 For a remote host, replace `localhost` with the host's IP address. The installer reports success when containers are running, which can precede service readiness; allow extra time for first-start package installation and check container health before connecting.
 
-The installer-generated `.env.v2` is the source of truth for your ports and credentials (note the leading dot — use `ls -la` to see it).
+The installer-generated `.env` is the source of truth for your ports and credentials (note the leading dot — use `ls -la` to see it).
 
 Port map across lines (V2 coexists on one host with V1):
 
@@ -99,9 +99,9 @@ Upgrade with the same script the installer fetched (or pipe it directly):
 # or: curl -fsSL https://raw.githubusercontent.com/tryweb/ai-engkit-v2/main/upgrade-v2.sh | bash
 ```
 
-The upgrade script backs up the Compose file and `.env.v2` into `backup_v2_<timestamp>/`, downloads the latest Compose configuration, merges newly introduced variables without overwriting custom values, pulls the image, recreates the services, waits for them to report running, and prunes old backups beyond `BACKUP_RETENTION` (default 5). The V2 line never shares state with V1 — the upgrade refuses a V1 directory and warns on V1 volumes.
+The upgrade script backs up the Compose file and `.env` into `backup_v2_<timestamp>/`, downloads the latest Compose configuration, merges newly introduced variables without overwriting custom values, pulls the image, recreates the services, waits for them to report running, and prunes old backups beyond `BACKUP_RETENTION` (default 5). The V2 line never shares state with V1 or the dev stack — the upgrade refuses to run outside a V2 install directory and warns on legacy V1 volumes.
 
-When moving an existing V2 install from the former `:v2` channel, run the **new repository's** `upgrade-v2.sh` from the existing install directory. The script changes an explicit `AI_ENGKIT_VERSION=v2` in `.env.v2` to `latest` after backup; an unset value follows the new default, and explicit release pins are preserved. A pin must exist in the new image repository or the pull will fail. To avoid a shell variable overriding the saved setting, unset an exported `AI_ENGKIT_VERSION` before running the upgrade. Interpolated or duplicate version assignments are refused and must be resolved manually. Back up important volumes and verify the database snapshot independently before migration: the script may skip the snapshot if it cannot create it. Cross-repository migration should be tested on a disposable host before production use.
+An explicit legacy `AI_ENGKIT_VERSION=v2` pin in `.env` is changed to `latest` after backup; an unset value follows the `:latest` default, and explicit release pins are preserved. A pin must exist in the image repository or the pull will fail. To avoid a shell variable overriding the saved setting, unset an exported `AI_ENGKIT_VERSION` before running the upgrade. Interpolated or duplicate version assignments are refused and must be resolved manually. Back up important volumes and verify the database snapshot independently before upgrading: the script may skip the snapshot if it cannot create it.
 
 The old new-repository `:v2` tag is not updated by future promotions; do not rely on it for updates. The separate V1 image repository is unaffected.
 
@@ -120,7 +120,7 @@ One local overlay extending only the `ai-dev` service (environment, networks,
 named volumes, labels, healthcheck) from `./extensions/`:
 
 ```bash
-echo "AI_ENGKIT_COMPOSE_OVERLAY=ep-design.yml" >> .env.v2
+echo "AI_ENGKIT_COMPOSE_OVERLAY=ep-design.yml" >> .env
 ./upgrade-v2.sh   # validates, stages, and switches to base+overlay
 ```
 
@@ -132,7 +132,7 @@ See [Domain Compose Overlay](./docs/DOMAIN_COMPOSE_OVERLAY.md).
 
 ## Host maintenance
 
-The install directory ships a `Makefile` that wraps the non-standard Compose file names — use it instead of bare `docker compose` commands, which fail with `no configuration file provided` (or silently miss `.env.v2`):
+The install directory ships a `Makefile` that wraps the Compose invocations with explicit `--env-file .env -f docker-compose.yml` flags (the same form `upgrade-v2.sh` uses) and tracks domain-overlay mode automatically. The names are the Compose defaults, so a bare `docker compose ...` in this directory works too:
 
 ```bash
 cd /opt/ai-engkit
@@ -140,7 +140,7 @@ make            # list all maintenance targets
 make ps         # container status
 make status     # chamber + admin health
 make logs SVC=ai-admin   # follow logs (SVC=ai-dev for the workspace container)
-make up         # recreate after editing .env.v2 (restart alone does NOT re-read env)
+make up         # recreate after editing .env (restart alone does NOT re-read env)
 make upgrade    # formal upgrade (same as ./upgrade-v2.sh)
 make rollback   # one-click rollback to the latest backup
 ```
@@ -155,7 +155,7 @@ There is no in-place V1-to-V2 upgrade: install V2 separately, then migrate proje
 
 ## Configuration
 
-Copy `.env.v2.example` to `.env.v2` when configuring a checkout manually. The installer normally creates it for you.
+Copy `.env.example` to `.env` when configuring a checkout manually for production. The installer normally creates it for you. For the development stack, copy it to `.env.dev` instead and always pass `--env-file .env.dev` (see [Development and testing](#development-and-testing)) — dev must never read production's `.env`.
 
 | Variable | Default / behavior | Purpose |
 |----------|--------------------|---------|
@@ -180,8 +180,8 @@ Copy `.env.v2.example` to `.env.v2` when configuring a checkout manually. The in
 By default, the workspace uses the named `workspace-v2` volume. To edit files directly with a host IDE:
 
 ```bash
-echo "WORKSPACE_PATH=/home/user/projects" >> .env.v2
-docker compose --env-file .env.v2 -f docker-compose.v2.yml up -d --force-recreate
+echo "WORKSPACE_PATH=/home/user/projects" >> .env
+docker compose --env-file .env -f docker-compose.yml up -d --force-recreate
 ```
 
 > **Docker-out-of-Docker (DooD) note:** Use an absolute host path, not `./workspace`. Relative paths resolve from the admin container's Compose directory (`/opt/ai-engkit`), which can mount the wrong host directory during upgrades.
@@ -201,7 +201,7 @@ For HTTPS, SSH, multiple accounts, and credential isolation, see [Git authentica
 
 ### Providers
 
-The Admin Dashboard **Providers** page (`/providers`) edits `OPENCODE_PROVIDER` through structured cards with a raw-JSON fallback per provider, and manages API keys for key-managed providers through the key registry (`admin-data-v2/provider-keys.json`, `0600`, never in `.env.v2` so keys never leak through `docker inspect`).
+The Admin Dashboard **Providers** page (`/providers`) edits `OPENCODE_PROVIDER` through structured cards with a raw-JSON fallback per provider, and manages API keys for key-managed providers through the key registry (`admin-data-v2/provider-keys.json`, `0600`, never in `.env` so keys never leak through `docker inspect`).
 
 - The active key for a key-managed provider is written to the opencode auth store (`~/.local/share/opencode/auth.json`) and applied by restarting the ai-dev container; the page shows a restart-required state.
 - A fresh install with no provider keys shows an empty model catalog by design (`catalogAvailable: false`); configure at least one key to enable the live catalog.
@@ -229,11 +229,12 @@ Traditional Chinese guides are available for [contributing](./docs/CONTRIBUTING_
 
 ## Development and testing
 
-Build and run the V2 development stack (builds the image locally, ports 8003/8083):
+Build and run the V2 development stack (builds the image locally, ports 8003/8083). Dev uses its own env source — always pass `--env-file .env.dev`; a bare `docker compose -f docker-compose.dev.yml ...` would auto-load a production `.env` for variable substitution:
 
 ```bash
-docker compose -f docker-compose.v2.dev.yml build --no-cache
-docker compose -f docker-compose.v2.dev.yml up -d
+cp .env.example .env.dev
+docker compose --env-file .env.dev -f docker-compose.dev.yml build --no-cache
+docker compose --env-file .env.dev -f docker-compose.dev.yml up -d
 ```
 
 Run the available checks:

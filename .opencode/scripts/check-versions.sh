@@ -64,7 +64,7 @@ TIMEOUT="${CHECK_VERSIONS_TIMEOUT:-15}"
 # override still wins at build time, but the checked-in default lives in one
 # place). Default (unset/empty) = V1 behavior, byte-identical output to before.
 V2_LINE="${CHECK_V2_LINE:-}"
-COMPOSE_V2="${CHECK_COMPOSE_FILE:-docker-compose.v2.dev.yml}"
+COMPOSE_V2="${CHECK_COMPOSE_FILE:-docker-compose.dev.yml}"
 
 # compose_arg NAME → value from "- NAME=value" / "- NAME=${NAME:-default}"
 # lines in the v2 compose file; empty for bare "- NAME" passthrough keys

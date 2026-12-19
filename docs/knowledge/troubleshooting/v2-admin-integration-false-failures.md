@@ -2,6 +2,9 @@
 
 > Historical diagnostics for the former OMO_ENABLED-based V1/V2 Admin split.
 > V2 Admin now uses `.env.v2` unconditionally.
+>
+> **Layout note:** `.env.v2` is retired — Admin resolves the unified
+> `/opt/ai-engkit/.env` (see `docs/knowledge/architecture/v2-env-file-routing.md`).
 
 ## Context
 

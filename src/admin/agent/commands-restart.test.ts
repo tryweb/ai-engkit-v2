@@ -13,7 +13,6 @@ const dockerCalls: Array<{ cmd: string; timeout: number }> = [];
 const runCommandCalls: Array<{ args: string[]; timeout: number }> = [];
 let bindSources: Record<string, string | null> = {
   "/opt/ai-engkit/.env": "/root/.env",
-  "/opt/ai-engkit/.env.v2": "/root/.env.v2",
   "/opt/ai-engkit/compose.yml": "/root/docker-compose.yml",
 };
 
@@ -29,7 +28,7 @@ const stagedOverlayEffective: EffectiveCompose = {
   overlayReference: "ep-design.yml",
 };
 
-const V2_ENV = "/opt/ai-engkit/.env.v2";
+const V2_ENV = "/opt/ai-engkit/.env";
 const restartDepsV2 = {
   resolveEnvFile: () => V2_ENV,
   getComposeProject: async () => "test-proj",
@@ -99,8 +98,7 @@ describe("real restartContainer", () => {
     expect(runCommandCalls).toHaveLength(0);
     bindSources = {
       "/opt/ai-engkit/.env": "/root/.env",
-      "/opt/ai-engkit/.env.v2": "/root/.env.v2",
-      "/opt/ai-engkit/compose.yml": "/root/docker-compose.yml",
+          "/opt/ai-engkit/compose.yml": "/root/docker-compose.yml",
     };
   });
 
@@ -109,8 +107,7 @@ describe("real restartContainer", () => {
     runCommandCalls.length = 0;
     bindSources = {
       "/opt/ai-engkit/.env": "/root/.env",
-      "/opt/ai-engkit/.env.v2": "/root/.env.v2",
-      "/opt/ai-engkit/compose-upgrade-base.yml": "/root/admin-data/upgrade-base.yml",
+          "/opt/ai-engkit/compose-upgrade-base.yml": "/root/admin-data/upgrade-base.yml",
     };
     const deps = createRealCommandDeps(() => true, {
       ...restartDeps,
@@ -138,8 +135,7 @@ describe("real restartContainer", () => {
     ]);
     bindSources = {
       "/opt/ai-engkit/.env": "/root/.env",
-      "/opt/ai-engkit/.env.v2": "/root/.env.v2",
-      "/opt/ai-engkit/compose.yml": "/root/docker-compose.yml",
+          "/opt/ai-engkit/compose.yml": "/root/docker-compose.yml",
     };
   });
 
@@ -172,7 +168,7 @@ describe("real restartContainer (V2 line)", () => {
 
   test("ai-admin pulls the v2 image, then recreates from compose via a helper container", async () => {
     bindSources = {
-      "/opt/ai-engkit/.env.v2": "/root/.env.v2",
+      "/opt/ai-engkit/.env": "/root/.env",
       "/opt/ai-engkit/compose.yml": "/root/docker-compose.yml",
     };
     dockerCalls.length = 0;
@@ -189,12 +185,12 @@ describe("real restartContainer (V2 line)", () => {
       "--pull=never",
       "--entrypoint", "/usr/local/bin/docker",
       "-e", "AI_ENGKIT_VERSION=",
-      "-v", "/root/.env.v2:/root/.env.v2:ro",
+      "-v", "/root/.env:/root/.env:ro",
       "-v", "/root/docker-compose.yml:/root/docker-compose.yml:ro",
       "-v", "/var/run/docker.sock:/var/run/docker.sock",
       "ghcr.io/tryweb/ai-engkit-v2:latest",
       "compose", "-p", "test-proj",
-      "--env-file", "/root/.env.v2",
+      "--env-file", "/root/.env",
       "-f", "/root/docker-compose.yml",
       "up", "-d", "--pull", "never", "--force-recreate", "ai-admin",
     ]);

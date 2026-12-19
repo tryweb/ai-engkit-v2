@@ -393,9 +393,9 @@ RUN rm -rf /root/.bun/install/cache/@typescript
 # at /test/fixtures/compose-overlay/ and the production compose at /
 # (repo root for that test). Ship both so the suite runs from the image in
 # every CI step (docker run / docker exec) without a host checkout or daemon.
-# This branch is V2-only: the production compose is docker-compose.v2.yml.
+# The production compose ships at the image root under its standard name.
 COPY test/fixtures/compose-overlay/ /test/fixtures/compose-overlay/
-COPY docker-compose.v2.yml /docker-compose.v2.yml
+COPY docker-compose.yml /docker-compose.yml
 
 # 目錄預建（確保 volume mount 前所有人都正確）
 RUN mkdir -p \

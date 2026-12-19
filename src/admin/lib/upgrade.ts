@@ -64,14 +64,14 @@ export function upstreamBase(version?: string): string {
   return `${UPSTREAM_REPO}/${upstreamRef(version)}`;
 }
 
-// The two lines ship differently-named assets. Fetching the other line's compose
-// would overwrite the running one with an incompatible file.
+// Standard Compose asset names (docker-compose.yml / .env.example), fetched
+// from this repository only.
 export function upstreamComposePath(): string {
-  return "docker-compose.v2.yml";
+  return "docker-compose.yml";
 }
 
 export function upstreamEnvExamplePath(): string {
-  return ".env.v2.example";
+  return ".env.example";
 }
 
 /** BACKUP_RETENTION from .env: positive integer, default 5 (mirrors upgrade.sh). */

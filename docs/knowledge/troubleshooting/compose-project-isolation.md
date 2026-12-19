@@ -50,22 +50,29 @@ Production commands remain separate and must use `docker-compose.yml` with the p
 - `./test/test-compose-isolation.sh` fails before the safeguard and passes after it.
 - The dev stack is verified through `dev_default` and published ports `8001` and `8081`.
 
-## V2 Line Isolation (guard extended 2026-10-09)
+## V2 Line Isolation (guard extended 2026-10-09; standard names since the `.env` rename)
 
-The same guard now also validates `docker-compose.v2.yml`, because the V2 line
-shares no mutable state with prod/dev (`trial/DECISIONS.md` D2). It asserts:
+The same guard now validates both V2 stacks — production
+`docker-compose.yml` (project `v2`) and dev `docker-compose.dev.yml`
+(project `v2dev`, always rendered with `--env-file .env.dev`) — because the
+V2 line shares no mutable state between prod and dev
+(`trial/DECISIONS.md` D2). It asserts:
 
-- the project resolves to `v2`;
-- every named volume used by V2 services is `-v2` suffixed and does not
-  exact-name-collide with a volume defined by `docker-compose.yml` or
-  `docker-compose.dev.yml`;
+- each project resolves to its own name (`v2` / `v2dev`);
+- every named volume is `-v2` (prod) or `-v2dev` (dev) suffixed, and the two
+  stacks share no volume;
 - no OMO runtime residue (`omo-config`, `ohmyopencode-cache`,
   `OH_MY_OPENAGENT_VERSION`) in non-comment lines;
-- no V2 host port collides with a prod/dev port (`8000`/`8080`/`8001`/`8081`).
+- the prod image resolves to the independent `ai-engkit-v2` GHCR repository
+  with the `:latest` default;
+- no host port collides across the stacks (prod `8002`/`8082`, dev
+  `8003`/`8083`);
+- dev env-source isolation: a sentinel production `.env` beside a copy of
+  the dev compose does not leak into the dev-rendered config when rendered
+  with `--env-file .env.dev` (a bare dev command would auto-load `./.env`).
 
-It runs in CI in both `build` and `build-v2`, so a dropped `-v2` suffix or a
-re-added OMO volume fails fast before an image is built. Confirmed in CI run
-`37862545802`: `compose isolation: PASS` inside the `build-v2` job.
+It runs in CI (`build-v2`) before the image build, so a dropped `-v2`
+suffix, a re-added OMO volume, or a dev env leak fails fast.
 
 ## Related Files
 

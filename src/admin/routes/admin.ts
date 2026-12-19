@@ -138,9 +138,9 @@ export function createAdminRoutes(overrides: Partial<AdminRoutesDeps> = {}): Hon
     let overlayActive: boolean;
     try {
       project = await deps.getComposeProject();
-      // Line-aware env path: V1 reads /opt/ai-engkit/.env, the V2 line reads
-      // /opt/ai-engkit/.env.v2. A hardcoded V1 path makes the restart
-      // preflight fail on V2 (HTTP 500, no side effects).
+      // Unified env path: resolveEnvPath() is /opt/ai-engkit/.env on both
+      // prod and dev; the preflight fails closed (HTTP 500, no side effects)
+      // when that bind source cannot be resolved on the host.
       envSource = await deps.getSelfBindSource(deps.resolveEnvFile?.() ?? resolveEnvPath());
       const effective = deps.resolveEffectiveAiAdmin();
       overlayActive = effective.overlayActive;

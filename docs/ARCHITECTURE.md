@@ -2,7 +2,7 @@
 
 This document explains the AI-EngKit **V2 line** system architecture, the relationships between components, and the main data flows.
 
-> **Project scope:** this repository (`tryweb/ai-engkit-v2`, `main` branch) contains only V2: native OpenCode 2 with no `oh-my-openagent`, separate `-v2` volumes, compose file `docker-compose.v2.yml`, env file `.env.v2`, and stable image channel `ghcr.io/tryweb/ai-engkit-v2:latest`. V1 remains in the separate `tryweb/ai-engkit` repository and uses its own `:latest`.
+> **Project scope:** this repository (`tryweb/ai-engkit-v2`, `main` branch) contains only V2: native OpenCode 2 with no `oh-my-openagent`, separate `-v2` volumes, compose file `docker-compose.yml`, env file `.env`, and stable image channel `ghcr.io/tryweb/ai-engkit-v2:latest`. V1 remains in the separate `tryweb/ai-engkit` repository and uses its own `:latest`.
 
 ## Table of Contents
 
@@ -69,7 +69,7 @@ graph TB
 
 ## Service Architecture
 
-Compose project name is **`v2`** (`name: v2` in `docker-compose.v2.yml`). The image channel is `ghcr.io/tryweb/ai-engkit-v2:${AI_ENGKIT_VERSION:-latest}` (override with `AI_ENGKIT_VERSION`; the dev stack `docker-compose.v2.dev.yml`, project `v2dev`, builds the image locally instead of pulling).
+Compose project name is **`v2`** (`name: v2` in `docker-compose.yml`). The image channel is `ghcr.io/tryweb/ai-engkit-v2:${AI_ENGKIT_VERSION:-latest}` (override with `AI_ENGKIT_VERSION`; the dev stack `docker-compose.dev.yml`, project `v2dev`, builds the image locally instead of pulling).
 
 ### Primary Services
 
@@ -94,7 +94,7 @@ graph LR
 ```
 
 - **ai-dev** (`ai-engkit-v2`): workspace container. Image default `ENTRYPOINT` is `tini → /entrypoint.sh`; default `CMD` runs `openchamber serve`, then the agent-models reconcile script, then `openchamber logs`. No `healthcheck` block in Compose — the host `upgrade-v2.sh` health gate counts both services as `running` (`dc ps --status running`, 30 × 2 s).
-- **ai-admin** (`ai-engkit-admin-v2`): same image, explicit `entrypoint: ["/usr/bin/tini", "--", "/entrypoint.sh"]`, `working_dir: /opt/admin`, `command: bun run /opt/admin/server.ts`. Has its own `healthcheck` (`curl -f http://localhost:8080/healthz`, 30 s interval). Mounts the **host install directory** (`./.env.v2`, `./docker-compose.v2.yml`, `./admin-data-v2` (dir), `./admin-data-v2/upgrade-base.yml` (→ `/opt/ai-engkit/compose-upgrade-base.yml`), `./backups-v2`, `./extensions`) so the Admin UI upgrade path can rewrite them — these file-level binds only resolve when Compose runs **on the Docker host** (`install-v2.sh` / `upgrade-v2.sh` refuse to run inside a container).
+- **ai-admin** (`ai-engkit-admin-v2`): same image, explicit `entrypoint: ["/usr/bin/tini", "--", "/entrypoint.sh"]`, `working_dir: /opt/admin`, `command: bun run /opt/admin/server.ts`. Has its own `healthcheck` (`curl -f http://localhost:8080/healthz`, 30 s interval). Mounts the **host install directory** (`./.env`, `./docker-compose.yml`, `./admin-data-v2` (dir), `./admin-data-v2/upgrade-base.yml` (→ `/opt/ai-engkit/compose-upgrade-base.yml`), `./backups-v2`, `./extensions`) so the Admin UI upgrade path can rewrite them — these file-level binds only resolve when Compose runs **on the Docker host** (`install-v2.sh` / `upgrade-v2.sh` refuse to run inside a container).
 
 ### Service Dependencies
 
@@ -150,7 +150,7 @@ graph TB
 
     BROWSER -->|"HTTP :8082"| AIADMIN
     AIADMIN -->|"docker exec"| AIDEV
-    AIADMIN -->|"read/write"| ENV_FILE["/opt/ai-engkit/.env.v2"]
+    AIADMIN -->|"read/write"| ENV_FILE["/opt/ai-engkit/.env"]
     AIADMIN -->|"read/write"| COMPOSE_FILE["/opt/ai-engkit/compose.yml"]
     AIADMIN -->|"stage"| STAGED_BASE["/opt/ai-engkit/compose-upgrade-base.yml"]
     AIADMIN -->|"read-only"| OVERLAY["/opt/ai-engkit/extensions/"]
@@ -169,12 +169,12 @@ graph TB
 | Setup | `GET /setup`, `POST /api/setup` | First-run password setup with redirect |
 | Version Dashboard | `GET /api/versions` | CLI and runtime version table |
 | Upgrade version selector | `GET /api/upgrade/versions` | V2-major-only targets (`v2.x.y`, plus `v2-dev` on dev builds); reads `AI_ENGKIT_VERSION` |
-| Env Config Editor | `GET /api/env`, `PUT /api/env/:key` | Inline `.env.v2` editing with masked secrets |
+| Env Config Editor | `GET /api/env`, `PUT /api/env/:key` | Inline `.env` editing with masked secrets |
 | Upgrade Engine | `POST /api/upgrade`, `GET /api/upgrade/log` | Version-gated upgrade trigger with SSE log stream |
 | Upgrade Status | `GET /api/upgrade/status` | Upgrade state and event log |
 | Project Init | `GET /api/projects`, `POST /api/projects` | Project scaffold with subdomain validation |
 | Project Sync | `POST /api/projects/sync` (via project-sync routes) | Sync project list with lean-ctx status |
-| Providers | `/providers` routes | `OPENCODE_PROVIDER` structured cards; API keys via the key registry (`admin-data-v2/provider-keys.json`, `0600`, never in `.env.v2`) |
+| Providers | `/providers` routes | `OPENCODE_PROVIDER` structured cards; API keys via the key registry (`admin-data-v2/provider-keys.json`, `0600`, never in `.env`) |
 | GitHub Auth | `POST /api/auth/gh/start`, `GET /api/auth/gh/status` | Device code flow for `gh` CLI auth |
 | GitLab Auth | `POST /api/auth/glab/start`, `GET /api/auth/glab/status` | Device code flow for `glab` CLI auth |
 | Git Config | `GET /api/git/config`, `PUT /api/git/config` | Git identity and credential management |
@@ -199,10 +199,10 @@ Host upgrades run through **`upgrade-v2.sh`** (formal path; `make upgrade` wraps
 ```mermaid
 flowchart LR
     A["0. Verify host<br/>(refuse in-container)"] --> B["1-2. System + Docker checks"]
-    B --> C["3. Guard: V2 install?<br/>(refuse V1 dir, warn on V1 vols)"]
-    C --> D["4. Backup → backup_v2_&lt;ts&gt;/<br/>(compose, .env.v2, upgrade-base,<br/>openchamber settings)"]
-    D --> E["5. Download latest<br/>docker-compose.v2.yml"]
-    E --> F["6. Merge .env.v2<br/>(add new keys only)"]
+    B --> C["3. Guard: V2 install?<br/>(refuse outside install dir, warn on legacy vols)"]
+    C --> D["4. Backup → backup_v2_&lt;ts&gt;/<br/>(compose, .env, upgrade-base,<br/>openchamber settings)"]
+    D --> E["5. Download latest<br/>docker-compose.yml"]
+    E --> F["6. Merge .env<br/>(add new keys only)"]
     F --> G["7. pull + up -d --force-recreate"]
     G --> H["Health poll<br/>(both services running, 30×2s)"]
     H --> I["Prune backups beyond BACKUP_RETENTION=5"]
@@ -231,12 +231,12 @@ The Admin API upgrade path (`POST /api/upgrade`) is version-gated to the V2 majo
 | HMAC session cookies over JWT | No dependency on JWK/JWKS; ADMIN_PASSWORD as shared secret |
 | SSE over WebSocket logs | Simpler server-sent protocol, no bidirectional channel needed |
 | DooD (Docker-out-of-Docker) | Reuses the host Docker socket already passed to the container |
-| `/opt/ai-engkit/` host paths | Isolates operational files (`.env.v2`, `compose.yml`, staged base, `backups/`) from user workspace |
-| Host `Makefile` (shipped as `./Makefile` by `install-v2.sh`) | V2 file names (`docker-compose.v2.yml`, `.env.v2`) are not Compose defaults — every target pins `-f/--env-file` so bare `docker compose` mistakes can't happen |
+| `/opt/ai-engkit/` host paths | Isolates operational files (`.env`, `compose.yml`, staged base, `backups/`) from user workspace |
+| Host `Makefile` (shipped as `./Makefile` by `install-v2.sh`) | File names are the Compose defaults (`docker-compose.yml`, `.env`); every target still pins `-f/--env-file` explicitly (same form as `upgrade-v2.sh`) so overlay switching stays unambiguous |
 
 ### Environment Variables
 
-`.env.v2` (copy `.env.v2.example` → `.env.v2`; run with `docker compose --env-file .env.v2 -f docker-compose.v2.yml ...`, or just use `make`). Compose variable substitution reads `--env-file`, and the file also feeds the containers via `env_file` / bind mounts.
+`.env` (copy `.env.example` → `.env`; run with `docker compose --env-file .env -f docker-compose.yml ...`, or just use `make`). Compose variable substitution reads `--env-file`, and the file also feeds the containers via `env_file` / bind mounts.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -263,10 +263,10 @@ The Admin API upgrade path (`POST /api/upgrade`) is version-gated to the V2 majo
 
 The ai-admin dashboard manages the OpenCode-facing language servers (the `lsp` block of the generated `opencode.json`) from a typed **catalog** in `src/admin/lib/lsp-catalog.ts`. Supported servers are known/shipped with the image; the catalog declares the npm package, the binary command, the file extensions it serves, and whether it is enabled by default.
 
-User intent is expressed as a structured JSON override var in `.env.v2`:
+User intent is expressed as a structured JSON override var in `.env`:
 
 ```bash
-# .env.v2 — LSP_SERVERS overrides the baseline catalog; absent = default (unpinned, disabled unless default-enabled)
+# .env — LSP_SERVERS overrides the baseline catalog; absent = default (unpinned, disabled unless default-enabled)
 LSP_SERVERS='{"typescript":{"enabled":true,"version":"6.0.0"},"biome":{"enabled":true,"version":null}}'
 ```
 
@@ -280,7 +280,7 @@ Installation rides the existing startup package mechanism. `src/admin/lib/lsp-re
 - `version_mismatch` — an enabled pinned server's installed version differs;
 - `not_enabled_in_lsp` — an enabled server is missing from the `lsp` block.
 
-The Admin **LSP Servers** page (`views/lsp.tsx`, mounted under the auth guard at `/lsp`) lists the catalog with live observed state, lets the operator enable servers and pin versions (choosing from registry-discovered versions, newest first with an incremental "Show more"), and triggers an **apply** (`POST /api/lsp/apply`) that installs changed servers via `bun install -g` through `BUN_PACKAGES` and merges the enabled servers into the generated `opencode.json` `lsp` block. On failure the persisted `.env.v2` state is left unchanged. On every successful apply the Admin also pushes both vars to `lsp-managed.env` in the opencode-config volume, and `entrypoint.d/02-init-config.sh` regenerates the `lsp` block at startup from the enabled entries, reading `BUN_PACKAGES`/`LSP_SERVERS` from that file only when the container environment does not already define them.
+The Admin **LSP Servers** page (`views/lsp.tsx`, mounted under the auth guard at `/lsp`) lists the catalog with live observed state, lets the operator enable servers and pin versions (choosing from registry-discovered versions, newest first with an incremental "Show more"), and triggers an **apply** (`POST /api/lsp/apply`) that installs changed servers via `bun install -g` through `BUN_PACKAGES` and merges the enabled servers into the generated `opencode.json` `lsp` block. On failure the persisted `.env` state is left unchanged. On every successful apply the Admin also pushes both vars to `lsp-managed.env` in the opencode-config volume, and `entrypoint.d/02-init-config.sh` regenerates the `lsp` block at startup from the enabled entries, reading `BUN_PACKAGES`/`LSP_SERVERS` from that file only when the container environment does not already define them.
 
 ---
 
@@ -599,7 +599,7 @@ graph TB
     style VOL_GLAB fill:#e8f5e9
 ```
 
-The ai-admin sidecar additionally bind-mounts the **host install directory** (not volumes): `./.env.v2`, `./docker-compose.v2.yml`, `./admin-data-v2`, `./backups-v2` (rw), `./extensions` (ro). The V2 dev stack's `ai-dev` is bind-free (apart from the Docker socket); its `ai-admin` keeps two host binds (`./admin-data/upgrade-base.yml`, `./extensions`) so overlay validation renders against real files.
+The ai-admin sidecar additionally bind-mounts the **host install directory** (not volumes): `./.env`, `./docker-compose.yml`, `./admin-data-v2`, `./backups-v2` (rw), `./extensions` (ro). The V2 dev stack's `ai-dev` is bind-free (apart from the Docker socket); its `ai-admin` keeps two host binds (`./admin-data-v2/upgrade-base.yml`, `./extensions`) so overlay validation renders against real files.
 
 ### Persistence Strategy
 
@@ -776,22 +776,24 @@ The opencode `plugin` list is **empty by design** — there is no `oh-my-openage
 
 ### Plugin Version Management
 
-`AI_ENGKIT_VERSION` selects the deployed V2 image tag and remains unset (following the `:latest` channel) by default in `docker-compose.v2.yml`. The baked plugin sources live in-tree under `src/v2-plugins/` and are compiled during `docker build` against the matching `@opencode/plugin` version — there is no separate plugin version pin to manage at deploy time. The V2 dev stack (`docker-compose.v2.dev.yml`) builds the image locally:
+`AI_ENGKIT_VERSION` selects the deployed V2 image tag and remains unset (following the `:latest` channel) by default in `docker-compose.yml`. The baked plugin sources live in-tree under `src/v2-plugins/` and are compiled during `docker build` against the matching `@opencode/plugin` version — there is no separate plugin version pin to manage at deploy time. The V2 dev stack (`docker-compose.dev.yml`) builds the image locally:
 
 ```bash
-# V2 dev: build locally, run on 8003/8083
-docker compose -f docker-compose.v2.dev.yml build --no-cache
-docker compose -f docker-compose.v2.dev.yml up -d
+# V2 dev: build locally, run on 8003/8083 (dev env source is .env.dev — never
+# bare, or Compose auto-loads a production .env for substitution)
+cp .env.example .env.dev
+docker compose --env-file .env.dev -f docker-compose.dev.yml build --no-cache
+docker compose --env-file .env.dev -f docker-compose.dev.yml up -d
 ```
 
 ## Configuration Options
 
 ### Dynamic Package Installation
 
-Install extra packages at container startup through environment variables (`.env.v2`):
+Install extra packages at container startup through environment variables (`.env`):
 
 ```bash
-# .env.v2
+# .env
 APT_PACKAGES="htop,iotop"
 BREW_PACKAGES="go"
 BUN_PACKAGES="pyright @biomejs/biome @biomejs/cli-linux-x64 typescript@5.8.3"
@@ -814,7 +816,7 @@ BUN_PACKAGES="pyright @biomejs/biome @biomejs/cli-linux-x64 typescript@5.8.3"
 
 ### Host Maintenance (Makefile)
 
-The install directory ships a `Makefile` (source: `Makefile.v2` in the repo) that wraps the non-standard Compose file names — use it instead of bare `docker compose` commands:
+The install directory ships a `Makefile` (source: `Makefile.v2` in the repo) that wraps the Compose invocations with explicit `--env-file .env -f docker-compose.yml` flags and tracks overlay mode:
 
 ```bash
 cd /opt/ai-engkit   # or wherever install-v2.sh placed the install
@@ -822,7 +824,7 @@ make            # list all maintenance targets
 make ps         # container status
 make status     # chamber + admin health
 make logs SVC=ai-admin   # follow logs (SVC=ai-dev for the workspace container)
-make up         # recreate after editing .env.v2 (restart alone does NOT re-read env)
+make up         # recreate after editing .env (restart alone does NOT re-read env)
 make upgrade    # formal upgrade (same as ./upgrade-v2.sh)
 make rollback   # one-click rollback to the latest backup
 ```

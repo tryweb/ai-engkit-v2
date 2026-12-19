@@ -29,7 +29,7 @@ docs/
 .env.*
 docker-compose*.yml
 docker-compose*.yaml
-!docker-compose.v2.yml
+!docker-compose.yml
 
 # IDE
 .idea/

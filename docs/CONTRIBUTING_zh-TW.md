@@ -97,15 +97,16 @@ git remote add upstream https://github.com/tryweb/ai-engkit.git
 # 3. 建立功能分支
 git checkout -b feature/your-feature-name
 
-# 4. 開發環境不需要 env 檔（`env_file` 皆為 `required: false`，
-#    端口預設 8003/8083）。`.env.v2` 只給 production 安裝用。
+# 4. 開發環境使用獨立的 `.env.dev`（由 `.env.example` 複製；端口預設
+#    8003/8083）。`.env` 只給 production 安裝用，dev 不可指向它。
 
-# 5. 啟動開發環境
-docker compose -f docker-compose.v2.dev.yml build --no-cache
-docker compose -f docker-compose.v2.dev.yml up -d
+# 5. 啟動開發環境（務必帶 --env-file .env.dev，否則會誤讀 production .env）
+cp .env.example .env.dev
+docker compose --env-file .env.dev -f docker-compose.dev.yml build --no-cache
+docker compose --env-file .env.dev -f docker-compose.dev.yml up -d
 
 # 6. 確認服務運行
-docker compose -f docker-compose.v2.dev.yml ps
+docker compose --env-file .env.dev -f docker-compose.dev.yml ps
 curl http://localhost:8003/
 ```
 
@@ -120,10 +121,10 @@ git rebase upstream/v2
 ./test/run-tests.sh
 
 # 查看容器日誌
-docker compose -f docker-compose.v2.dev.yml logs -f ai-dev
+docker compose --env-file .env.dev -f docker-compose.dev.yml logs -f ai-dev
 
 # 進入容器調試
-docker compose -f docker-compose.v2.dev.yml exec ai-dev bash
+docker compose --env-file .env.dev -f docker-compose.dev.yml exec ai-dev bash
 ```
 
 ## 提交 Issue

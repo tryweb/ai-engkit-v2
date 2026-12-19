@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # install-v2.sh — first-time install of the V2 line.
 #
-# Installs the V2 production stack (docker-compose.v2.yml, .env.v2), which is a
-# separate release line from V1 (main): disjoint `-v2` volumes, no shared
-# mutable state (trial/DECISIONS.md D2). Coexists on one host with V1:
-#   V1 prod 8000/8080 · V1 dev 8001/8081 · V2 prod 8002/8082 · V2 dev 8003/8083.
+# Installs the V2 production stack (docker-compose.yml, .env — standard
+# Compose names) into the current directory: disjoint `-v2` volumes, no
+# shared mutable state with the dev stack (trial/DECISIONS.md D2).
+# Coexists on one host with the V2 dev stack: V2 prod 8002/8082 · V2 dev 8003/8083.
 set -euo pipefail
 
 REPO_URL="https://raw.githubusercontent.com/tryweb/ai-engkit-v2/main"
-COMPOSE_FILE="docker-compose.v2.yml"
-ENV_FILE=".env.v2"
-ENV_EXAMPLE=".env.v2.example"
+COMPOSE_FILE="docker-compose.yml"
+ENV_FILE=".env"
+ENV_EXAMPLE=".env.example"
 ADMIN_DATA_DIR="admin-data-v2"
 BACKUP_DIR="backups-v2"
 
@@ -45,7 +45,7 @@ set_env_value() { # $1 key, $2 value — replace or append in $ENV_FILE
 
 # --- DooD contract -----------------------------------------------------------
 # The V2 production stack keeps file-level host bind mounts that the Admin UI
-# upgrade path requires (see the docker-compose.v2.yml header). Those binds only
+# upgrade path requires (see the docker-compose.yml header). Those binds only
 # resolve correctly when `docker compose` runs on the Docker host: a container
 # cannot resolve this install directory's host sources, so the host daemon would
 # auto-create empty directories and break ai-admin (EISDIR / HTTP 500). Refuse to
@@ -239,15 +239,15 @@ show_info() {
     echo
     echo "  Upgrade later:  curl -fsSL ${REPO_URL}/upgrade-v2.sh | bash"
     echo "  Env file:       ${ENV_FILE} (compose is run with --env-file ${ENV_FILE})"
-    echo "  The V2 line shares no state with V1; do not reuse V1 volumes."
+    echo "  The V2 line shares no state with the dev stack; do not reuse dev volumes."
 }
 
 main() {
     echo -e "${BOLD}AI-EngKit — V2 line installer${NC}"
     require_host
-    if [ -f "docker-compose.yml" ] && [ ! -f "$COMPOSE_FILE" ]; then
-        fail "A V1 install (docker-compose.yml) is present here. Use install.sh for V1, or run this in a separate directory."
-    fi
+    # Existing target files are never overwritten: fetch_assets keeps an
+    # existing $COMPOSE_FILE/$ENV_FILE/Makefile, so a re-run in a populated
+    # install directory preserves passwords and local edits.
     check_system
     check_docker
     fetch_assets
