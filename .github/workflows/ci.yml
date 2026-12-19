@@ -220,17 +220,14 @@ jobs:
         id: baseline
         env:
           V2_BASELINE_IMAGE: ${{ inputs.v2_baseline_image }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
+          # baseline-selection-start
           set -euo pipefail
           IMAGE="${{ env.REGISTRY }}/${GITHUB_REPOSITORY,,}"
-          # Fail closed when the independent V2 baseline is absent. For initial
-          # setup only, an operator may dispatch CI with a trusted prior V2
-          # image reference; never compare the candidate to itself.
-          if docker pull "${IMAGE}:latest"; then
-            echo "image=${IMAGE}:latest" >> "$GITHUB_OUTPUT"
-          elif docker pull "${IMAGE}:bootstrap-baseline-v2.1.0"; then
-            echo "image=${IMAGE}:bootstrap-baseline-v2.1.0" >> "$GITHUB_OUTPUT"
-          elif [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "$V2_BASELINE_IMAGE" ]]; then
+          # An explicit manual baseline always wins. Invalid or unavailable
+          # overrides fail closed rather than silently selecting another image.
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && -n "$V2_BASELINE_IMAGE" ]]; then
             SEED_IMAGE="$V2_BASELINE_IMAGE"
             if [[ ! "$SEED_IMAGE" =~ ^ghcr\.io/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+:[a-zA-Z0-9_.-]+$ ]]; then
               echo "::error::v2_baseline_image must be a fully qualified GHCR image:tag."
@@ -238,11 +235,19 @@ jobs:
             fi
             docker pull "$SEED_IMAGE"
             echo "image=${SEED_IMAGE}" >> "$GITHUB_OUTPUT"
-            echo "::notice::Using operator-supplied trusted V2 baseline ${SEED_IMAGE}; promote a release to :latest before normal main-branch CI."
+            echo "::notice::Using operator-supplied trusted V2 baseline ${SEED_IMAGE}."
           else
-            echo "::error::Published V2 baseline ${IMAGE}:latest is missing. Fail closed: promote a trusted prior V2 release to :latest, or dispatch with v2_baseline_image set to that trusted GHCR image:tag."
-            exit 1
+            # Otherwise prefer the promoted stable channel, then its bootstrap.
+            if docker pull "${IMAGE}:latest"; then
+              echo "image=${IMAGE}:latest" >> "$GITHUB_OUTPUT"
+            elif docker pull "${IMAGE}:bootstrap-baseline-v2.1.0"; then
+              echo "image=${IMAGE}:bootstrap-baseline-v2.1.0" >> "$GITHUB_OUTPUT"
+            else
+              echo "::error::Published V2 baselines ${IMAGE}:latest and ${IMAGE}:bootstrap-baseline-v2.1.0 are unavailable. Fail closed: promote a trusted prior V2 release to :latest, or dispatch with v2_baseline_image set to that trusted GHCR image:tag."
+              exit 1
+            fi
           fi
+          # baseline-selection-end
 
       - name: Scan V2 baseline image
         uses: anchore/scan-action@v7
