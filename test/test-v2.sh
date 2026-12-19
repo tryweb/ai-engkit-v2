@@ -220,10 +220,10 @@ cell2() {
   $compose ps --status running --format '{{.Name}}' | grep -q '^ai-engkit-v2dev$'
   echo "PASS: ai-engkit-v2dev running"
 
-  # 1. LSP block is marksman-only: v2 configures no language servers.
-  # Upstream V2 accepts lsp but runs none, so this posture needs no entrypoint change.
-  [ "$(docker exec ai-engkit-v2dev jq -c '.lsp | keys' /home/devuser/.config/opencode/opencode.json)" = '["marksman"]' ]
-  echo "PASS: v2 lsp block is marksman-only (no language servers)"
+  # 1. No lsp block: upstream V2 accepts lsp config but runs no language
+  # servers, so AI-EngKit generates none (LSP management retired).
+  [ "$(docker exec ai-engkit-v2dev jq -c '.lsp // null' /home/devuser/.config/opencode/opencode.json)" = 'null' ]
+  echo "PASS: v2 opencode.json carries no lsp block (no language servers)"
 
   # 2. MCP config intact (presence, not runtime).
   [ "$(docker exec ai-engkit-v2dev jq -c '.mcp | keys | sort' /home/devuser/.config/opencode/opencode.json)" = '["codegraph","lean-ctx","playwright","servers"]' ]

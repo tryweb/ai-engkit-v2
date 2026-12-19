@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Removed
+- Admin LSP Server Management on the V2 line: OpenCode V2 accepts `lsp` configuration but runs no language servers, so the `/lsp` page, `/api/lsp*` routes, catalog/reconciler/config libraries, Dashboard LSP pill, entrypoint `lsp` block generation and project `lsp.json` seeding, and `lsp-managed.env` persistence were removed end to end. Diagnostics continue through each project's CLI check commands (`tsc --noEmit`, `pyright`, `biome check`) installed via `BUN_PACKAGES`, which is unchanged; the `marksman` binary is retained for the Versions page probe and standalone CLI use. Existing installs on upgrade: a stale `lsp-managed.env` is ignored, and generated `opencode.json` files are regenerated without an `lsp` block (see `docs/knowledge/tooling/v2-lsp-registration-vs-check-binaries.md`).
+
 
 ## [2.2.1] - 2026-12-19
 

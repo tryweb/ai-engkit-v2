@@ -187,9 +187,6 @@ ensure_leanctx_config() {
 }
 
 ensure_leanctx_config
-PROJECT_OPENCODE_DIR="$WORKSPACE_DIR/.opencode"
-PROJECT_LSP_CONFIG_FILE="$PROJECT_OPENCODE_DIR/lsp.json"
-DEFAULT_LSP_CONFIG_FILE="/etc/opencode/lsp.json.default"
 
 init_file() {
   local file="$1"
@@ -197,32 +194,6 @@ init_file() {
   if [ ! -f "$file" ]; then
     echo "Creating default: $file"
     echo "$content" > "$file"
-  fi
-}
-
-merge_project_lsp_config() {
-  if [ ! -f "$DEFAULT_LSP_CONFIG_FILE" ]; then
-    return 0
-  fi
-
-  mkdir -p "$PROJECT_OPENCODE_DIR"
-
-  if [ ! -f "$PROJECT_LSP_CONFIG_FILE" ]; then
-    cp "$DEFAULT_LSP_CONFIG_FILE" "$PROJECT_LSP_CONFIG_FILE"
-    echo "Creating default: $PROJECT_LSP_CONFIG_FILE"
-    return 0
-  fi
-
-  local merged_file
-  merged_file="$(mktemp)"
-
-  if jq -s '.[0] * .[1]' "$DEFAULT_LSP_CONFIG_FILE" "$PROJECT_LSP_CONFIG_FILE" > "$merged_file"; then
-    mv "$merged_file" "$PROJECT_LSP_CONFIG_FILE"
-    echo "Merged default Markdown LSP config into: $PROJECT_LSP_CONFIG_FILE"
-  else
-    rm -f "$merged_file"
-    echo "Warning: Failed to merge $PROJECT_LSP_CONFIG_FILE with defaults" >&2
-    return 1
   fi
 }
 
@@ -261,13 +232,6 @@ if command -v lean-ctx &>/dev/null; then
   fi
 fi
 
-# Admin persists LSP_SERVERS to lsp-managed.env inside the opencode-config
-# volume on every Apply; import it here when the container environment does
-# not already define LSP_SERVERS, so compose values keep precedence.
-if [ -z "${LSP_SERVERS:-}" ]; then
-  LSP_SERVERS="$(grep -E '^LSP_SERVERS=' "$HOME/.config/opencode/lsp-managed.env" 2>/dev/null | tail -n 1 | cut -d= -f2- || true)"
-fi
-
 # --- OpenCode config ---
 mkdir -p "$OPCODE_CONFIG_DIR"
 OPCODE_CONFIG_FILE="$OPCODE_CONFIG_DIR/opencode.json"
@@ -304,45 +268,13 @@ V2_EXTRA='{"default_agent":"sisyphus","mcp":{"servers":{"context7":{"type":"remo
 PLUGINS=""
 PLUGIN_JSON="[]"
 echo "V2 runtime: writing plugin-free opencode.json"
-# Catalog of admin-controlled LSP servers (id -> command/extensions),
-# mirroring src/admin/lib/lsp-catalog.ts. Version pinning is applied via
-# BUN_PACKAGES in 01-install-packages.sh, not in this lsp block.
-LSP_CATALOG_JSON=$(cat <<'JSON'
-{
-  "typescript": { "command": ["typescript-language-server", "--stdio"], "extensions": [".ts", ".tsx", ".js", ".jsx", ".mts", ".cts"] },
-  "json": { "command": ["vscode-json-language-server", "--stdio"], "extensions": [".json", ".jsonc"] },
-  "css": { "command": ["vscode-css-language-server", "--stdio"], "extensions": [".css", ".scss", ".less"] },
-  "html": { "command": ["vscode-html-language-server", "--stdio"], "extensions": [".html", ".htm"] },
-  "yaml-ls": { "command": ["yaml-language-server", "--stdio"], "extensions": [".yaml", ".yml"] },
-  "dockerfile": { "command": ["docker-langserver", "--stdio"], "extensions": [".dockerfile", ".Dockerfile"] },
-  "biome": { "command": ["biome", "lsp-proxy"], "extensions": [".js", ".jsx", ".ts", ".tsx", ".json"] },
-  "pyright": { "command": ["pyright-langserver", "--stdio"], "extensions": [".py", ".pyi"] }
-}
-JSON
-)
-
-# Build the opencode.json lsp block: always-on marksman plus each enabled
-# LSP_SERVERS entry (mapped to its catalog command/extensions). Unknown keys
-# and disabled entries are dropped; invalid or absent LSP_SERVERS yields just
-# marksman.
-if [ -n "${LSP_SERVERS:-}" ]; then
-  ENABLED_LSP=$(printf '%s' "$LSP_SERVERS" | jq --argjson catalog "$LSP_CATALOG_JSON" \
-    '[ (to_entries | map(if .key == "yaml" then .key = "yaml-ls" else . end))[] | select(.value.enabled == true) | select($catalog[.key] != null) | { (.key): $catalog[.key] } ] | add // {}' 2>/dev/null || echo "{}")
-else
-  ENABLED_LSP="{}"
-fi
-LSP_BLOCK=$(jq -n --argjson enabled "$ENABLED_LSP" \
-  '{ marksman: { command: ["marksman", "server"], extensions: [".md", ".markdown"] } } * $enabled')
-
 OPCODE_CONFIG=$(jq -n \
   --argjson plugins "$PLUGIN_JSON" \
-  --argjson lsp "$LSP_BLOCK" \
   --arg playwright_version "${PLAYWRIGHT_VERSION}" \
   --arg playwright_mcp_version "${PLAYWRIGHT_MCP_VERSION}" \
   '{
     "$schema": "https://opencode.ai/config.json",
     plugin: $plugins,
-    lsp: $lsp,
     mcp: {
       codegraph: {
         type: "local",
@@ -414,8 +346,6 @@ if [ -f "$OPCODE_CONFIG_FILE" ] && jq -e 'has("permission")' "$OPCODE_CONFIG_FIL
   unset PERMISSION_MODE
 fi
 # <<< lean-ctx native-tool permission normalisation <<<
-
-merge_project_lsp_config
 
 OPENCODE_CACHE_PKG="$HOME/.cache/opencode/packages"
 if [ -f "$OPENCODE_CACHE_PKG/package.json" ]; then

@@ -125,7 +125,7 @@ ENV PATH=/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin:${PATH}
 RUN curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" \
     | sudo tar xz -C /usr/local --strip-components=1
 
-# marksman (LSP) — 從 GitHub Release 下載獨立二進位，避免 Homebrew 拉入 .NET runtime
+# marksman — 從 GitHub Release 下載獨立二進位，避免 Homebrew 拉入 .NET runtime（V2 不註冊任何 LSP；保留供 Versions 頁探測與獨立 CLI 使用）
 RUN curl -fsSL "https://github.com/artempyanykh/marksman/releases/download/${MARKSMAN_VERSION}/marksman-linux-x64" \
     -o /tmp/marksman && \
     sudo install -m 0755 /tmp/marksman /usr/local/bin/marksman && \
@@ -284,12 +284,6 @@ jq -n \
   '{
     autoupdate: false,
     plugin: $plugins,
-    lsp: {
-      marksman: {
-        command: ["marksman", "server"],
-        extensions: [".md", ".markdown"]
-      }
-    },
     mcp: {
       playwright: {
         type: "local",
@@ -298,14 +292,6 @@ jq -n \
       }
     }
   }' > /etc/opencode/opencode.json.default
-
-jq -n \
-  '{
-    marksman: {
-      command: ["marksman", "server"],
-      extensions: [".md", ".markdown"]
-    }
-  }' > /etc/opencode/lsp.json.default
 EOF
 
 # AGENTS.md default snippet — consumed by entrypoint.d/02-init-config.sh

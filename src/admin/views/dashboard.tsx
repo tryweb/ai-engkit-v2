@@ -2,7 +2,7 @@ import type { FC } from "hono/jsx";
 import { html } from "hono/html";
 import { Layout } from "./layout";
 import type { GainStats, LeanCtxSiteStats, SignedLedgerEvidenceStats, SavingsReportStats, ValueReportStats } from "../lib/project-tool-status";
-import type { DashboardCenterSummary, DashboardRuntimeProfile, ProviderSummary, SubagentSummary, LspSummary } from "../lib/dashboard-aggregates";
+import type { DashboardCenterSummary, DashboardRuntimeProfile, ProviderSummary, SubagentSummary } from "../lib/dashboard-aggregates";
 import { deriveSecurity, formatArchive, formatCompression, formatPermissionInheritance, formatTools, formatApplyState, formatBytesEnUs, formatIntEnUs, deriveDbHealthFreeSpaceTone } from "../lib/dashboard-aggregates";
 import type { DbHealthSummary } from "../lib/dashboard-aggregates";
 
@@ -36,7 +36,6 @@ interface DashboardData {
   runtimeProfile?: DashboardRuntimeProfile;
   providerSummary?: ProviderSummary;
   subagentSummary?: SubagentSummary;
-  lspSummary?: LspSummary | null;
   leanctx: LeanCtxSiteStats | null;
   gain: GainStats | null;
   valueReport: ValueReportStats | null;
@@ -120,7 +119,6 @@ const DashboardContent: FC<{ data: DashboardData }> = ({ data }) => {
   const runtimeProfile = data.runtimeProfile ?? { applyState: "runtime-unavailable" as const, source: "unavailable" as const, compressionLevel: null, toolProfile: null, permissionInheritance: null, crossProjectSearch: null, secretDetectionEnabled: null, secretRedactionEnabled: null, allowIdeConfigDirs: null, archiveEnabled: null, archiveMaxAgeHours: null, archiveMaxDiskMb: null };
   const providerSummary = data.providerSummary ?? { state: "unavailable" as const, totalCount: 0, issueCount: 0, label: "Status unavailable", tone: "neutral" as const, href: "/providers" as const };
   const subagentSummary = data.subagentSummary ?? { state: "unavailable" as const, configuredCount: 0, worstCount: 0, label: "Status unavailable", tone: "neutral" as const, href: "/agent-models" as const };
-  const lspSummary = data.lspSummary ?? { state: "unavailable" as const, totalCount: 0, enabledCount: 0, driftCount: 0, label: "Status unavailable", tone: "neutral" as const, href: "/lsp" as const };
   return (
     <div class="dashboard">
       <h2 class="dashboard__heading">Dashboard</h2>
@@ -153,10 +151,6 @@ const DashboardContent: FC<{ data: DashboardData }> = ({ data }) => {
         <a href={center.href} class="site-summary__item site-summary__item--link" aria-label={center.ariaLabel}>
           <span class="site-summary__label">Center</span>
           <StatusPill tone={center.tone} label={center.label} />
-        </a>
-        <a href={lspSummary.href} class="site-summary__item site-summary__item--link" aria-label={`LSP ${lspSummary.label}`}>
-          <span class="site-summary__label">LSP</span>
-          <StatusPill tone={lspSummary.tone} label={lspSummary.label} />
         </a>
         {data.admin_version_mismatch && (
           <span class="site-summary__item">

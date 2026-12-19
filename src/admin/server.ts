@@ -4,7 +4,7 @@ import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { readFileSync } from "fs";
 import { validateSession, isConfigured } from "./lib/auth";
-import { readEnvFile, upsertEnvVar, deleteEnvVar } from "./lib/env";
+import { readEnvFile } from "./lib/env";
 import { startAgent } from "./agent";
 
 import authRoutes from "./routes/auth";
@@ -32,19 +32,17 @@ import { getSelfContainerRef, getAiDevContainerRef, dockerCommand, execInAiDev }
 import { listKeys } from "./lib/ssh-keys";
 import { createToolStatusProbe } from "./lib/project-tool-status";
 import leanctxRoutes from "./routes/leanctx";
-import lspRoutes from "./routes/lsp";
 import dbHealthRoutes from "./routes/db-health";
 import { createDbMaintenanceRoutes } from "./routes/db-maintenance";
 import { collectHostDbHealth } from "./lib/db-health";
 import { getAgentStatus } from "./agent";
 import { readLeanCtxConfig } from "./lib/leanctx";
 import { deriveDashboardRuntimeState, readAppliedSnapshot } from "./lib/leanctx-applied-snapshot";
-import { aggregateProviderSummary, aggregateSubagentSummary, aggregateLspSummary, projectCenter } from "./lib/dashboard-aggregates";
+import { aggregateProviderSummary, aggregateSubagentSummary, projectCenter } from "./lib/dashboard-aggregates";
 import { collectProvidersMeta } from "./lib/provider-meta";
 import { collectProvidersMetaV2 } from "./lib/provider-meta-v2";
 import { isOpenCodeV2 } from "./lib/opencode-v2";
 import { collectAgentModelState, createAgentModelsLib } from "./lib/agent-models";
-import { createLspReconciler } from "./lib/lsp-reconciler";
 import { createMaintenanceScheduler } from "./lib/maintenance-scheduler";
 import { startHourlyAgentModelFill } from "./lib/agent-model-reconciler";
 import { createHostMaintenanceScheduler } from "./lib/host-maintenance-scheduler";
@@ -149,7 +147,6 @@ app.route("/", providersRoutes);
 app.route("/", openChamberRoutes);
 app.route("/", createRetentionPolicyRoutes({ onPolicySaved: () => maintenanceScheduler.reschedule() }));
 app.route("/", leanctxRoutes);
-app.route("/", lspRoutes);
 app.route("/", dbHealthRoutes);
 // Live scheduler instance (not the module default): otherwise /schedule always reports Stopped.
 app.route("/", createDbMaintenanceRoutes({ getSchedulerStatus: () => maintenanceScheduler.getStatus() }));
@@ -291,32 +288,11 @@ app.get("/", async (c) => {
     }
   })();
 
-  const lspPromise = (async () => {
-    try {
-      const reconciler = createLspReconciler({
-        exec: execInAiDev,
-        readEnv: readEnvFile,
-        upsertEnvVar,
-        deleteEnvVar,
-        lspBlockFile: "/home/devuser/.config/opencode/opencode.json",
-        lspVarsFile: "/home/devuser/.config/opencode/lsp-managed.env",
-      });
-      const summary = await timeout(reconciler.reconcile(), 5_000);
-      if (!summary) return aggregateLspSummary(null);
-      const enabled = summary.servers.filter((s) => s.desiredEnabled).length;
-      return aggregateLspSummary({ ...summary, enabled });
-    } catch (error) {
-      void error;
-      return aggregateLspSummary(null);
-    }
-  })();
-
-  const [runtimeProfile, providerSummary, subagentSummary, dbHealth, lspSummary] = await Promise.all([
+  const [runtimeProfile, providerSummary, subagentSummary, dbHealth] = await Promise.all([
     timeout(runtimeProfilePromise.then((v) => v ?? null)),
     timeout(providerPromise.then((v) => v ?? aggregateProviderSummary(null))),
     timeout(subagentPromise.then((v) => v ?? aggregateSubagentSummary(null, false))),
     timeout(dbHealthPromise.then((v) => v ?? null)),
-    timeout(lspPromise.then((v) => v ?? aggregateLspSummary(null))),
   ]);
 
   let adminVer = "dev";
@@ -349,7 +325,6 @@ app.get("/", async (c) => {
   const finalRuntime = runtimeProfile ?? { applyState: "runtime-unavailable" as const, source: "unavailable" as const, compressionLevel: null, toolProfile: null, permissionInheritance: null, crossProjectSearch: null, secretDetectionEnabled: null, secretRedactionEnabled: null, archiveEnabled: null, archiveMaxAgeHours: null, archiveMaxDiskMb: null };
   const finalProvider = providerSummary ?? aggregateProviderSummary(null);
   const finalSubagent = subagentSummary ?? aggregateSubagentSummary(null, false);
-  const finalLsp = lspSummary ?? aggregateLspSummary(null);
 
   return c.html(
     DashboardPage({
@@ -370,7 +345,6 @@ app.get("/", async (c) => {
       runtimeProfile: finalRuntime,
       providerSummary: finalProvider,
       subagentSummary: finalSubagent,
-      lspSummary: finalLsp,
       leanctx,
       gain,
       valueReport,

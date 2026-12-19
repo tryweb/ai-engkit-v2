@@ -15,7 +15,6 @@ const NAV_ITEMS = [
   { href: "/upgrade", label: "Versions & Upgrade", icon: "▲" },
   { href: "/host-maintenance", label: "Host Maintenance", icon: "🧹" },
   { href: "/leanctx", label: "LeanCTX Config", icon: "📐" },
-  { href: "/lsp", label: "LSP Servers", icon: "🧩" },
   { href: "/agent", label: "Center Connection", icon: "⇄" },
   { href: "/openchamber", label: "OpenChamber", icon: "◉" },
 ];
