@@ -500,6 +500,16 @@ VERSION_PATCHES: dict[str, tuple[Patch, ...]] = {
     # are unique and classify as apply. OpenChamber requires OpenCode 2.x,
     # satisfied by the pinned CLI 2.5.1. Anchor drift remains fail-closed.
     "2.10.2": PATCHES_V2_8_0,
+    # 2.11.0 keeps the v2.8 source shape: all three anchors unique, all
+    # classify as apply (verified against the published
+    # @openchamber/web@2.11.0 tarball, sha256
+    # 64b8ed7a5ee1a531a7d99210af0fa1dac000470e674ff383ae9e55103f50cabf
+    # with the module's own check_version/classify). Update/upgrade route
+    # endpoint sets identical to 2.10.2 (/api/openchamber/update-check,
+    # update-install, /api/opencode/upgrade, upgrade-status); CLI still
+    # funnels through the guarded executeUpdate. 2.11.0 bundles OpenCode
+    # 2.6.4 and requires OpenCode >=2.2.4.
+    "2.11.0": PATCHES_V2_8_0,
 }
 
 
