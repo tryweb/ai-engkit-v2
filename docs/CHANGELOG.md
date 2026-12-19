@@ -1,7 +1,18 @@
 ## [Unreleased]
 
+
+## [2.2.2] - 2026-12-19
+
 ### Removed
 - Admin LSP Server Management on the V2 line: OpenCode V2 accepts `lsp` configuration but runs no language servers, so the `/lsp` page, `/api/lsp*` routes, catalog/reconciler/config libraries, Dashboard LSP pill, entrypoint `lsp` block generation and project `lsp.json` seeding, and `lsp-managed.env` persistence were removed end to end. Diagnostics continue through each project's CLI check commands (`tsc --noEmit`, `pyright`, `biome check`) installed via `BUN_PACKAGES`, which is unchanged; the `marksman` binary is retained for the Versions page probe and standalone CLI use. Existing installs on upgrade: a stale `lsp-managed.env` is ignored, and generated `opencode.json` files are regenerated without an `lsp` block (see `docs/knowledge/tooling/v2-lsp-registration-vs-check-binaries.md`).
+
+### Fixed
+- Admin provider registry no longer leaks phantom keys: `readProviderKeys` returned a shared module-level empty object for missing/corrupt registries that `addProviderKey` mutated in place; it now returns a fresh empty registry per call.
+
+### Changed
+- Upgrade OpenCode CLI from 2.6.3 to 2.6.4.
+- Upgrade OpenChamber from 2.10.2 to 2.11.0.
+- Upgrade lean-ctx from 3.12.23 to 3.12.24.
 
 
 ## [2.2.1] - 2026-12-19
@@ -2916,7 +2927,10 @@
 
 ## Format
 
-[Unreleased]: https://github.com/tryweb/ai-engkit/compare/v2.1.7...HEAD
+[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.2...HEAD
+[2.2.2]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.1...v2.2.2
+[2.2.1]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.0...v2.2.1
+[2.2.0]: https://github.com/tryweb/ai-engkit-v2/compare/v2.1.7...v2.2.0
 [2.1.7]: https://github.com/tryweb/ai-engkit/compare/v2.1.6...v2.1.7
 [0.3.0]: https://github.com/tryweb/ai-engkit/releases/tag/v0.3.0
 [0.3.3]: https://github.com/tryweb/ai-engkit/compare/v0.3.0...v0.3.3
