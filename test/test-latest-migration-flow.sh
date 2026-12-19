@@ -77,6 +77,22 @@ make_install() {
   fi
 }
 
+make_install_legacy() {
+  local d="$1" overlay="${2:-}"
+  mkdir -p "$d/admin-data-v2"
+  cp "$PROJECT_DIR/upgrade-v2.sh" "$d/upgrade-v2.sh"
+  printf 'services:\n  ai-dev:\n    image: ghcr.io/tryweb/ai-engkit:v2.1.1\n' > "$d/docker-compose.v2.yml"
+  printf 'services:\n  ai-dev:\n    image: ghcr.io/tryweb/ai-engkit:v2.1.1\n' > "$d/admin-data-v2/upgrade-base.yml"
+  {
+    printf 'BACKUP_RETENTION=5\nAI_ENGKIT_VERSION=v2.1.1\n'
+    [ -n "$overlay" ] && printf 'AI_ENGKIT_COMPOSE_OVERLAY=%s\n' "$overlay"
+  } > "$d/.env.v2"
+  if [ -n "$overlay" ]; then
+    mkdir -p "$d/extensions"
+    printf 'services:\n  ai-dev:\n    environment:\n      FIXTURE: yes\n' > "$d/extensions/$overlay"
+  fi
+}
+
 run_upgrade() {
   local d="$1" fail_download="${2:-0}"
   ( cd "$d" &&
@@ -118,6 +134,34 @@ for mode in base overlay; do
   else
     grep -q 'fixture/new-repo:\${AI_ENGKIT_VERSION:-latest}' "$D/docker-compose.yml" &&
       pass "$mode compose keeps dynamic version tag" || fail "$mode compose interpolation missing"
+  fi
+done
+
+# Legacy old-repository layout: backup first, convert filenames to the
+# standard names, migrate the explicit old pin to latest, then upgrade.
+for mode in legacy-base legacy-overlay; do
+  D="$WORK/$mode"
+  if [ "$mode" = legacy-overlay ]; then make_install_legacy "$D" extension.yml; else make_install_legacy "$D"; fi
+  if run_upgrade "$D"; then pass "$mode upgrade completed"; else fail "$mode upgrade failed"; tail -12 "$D/out.log"; continue; fi
+  BACKUP="$(find "$D" -maxdepth 1 -type d -name 'backup_v2_*' -print -quit)"
+  if [ -n "$BACKUP" ] &&
+     grep -q 'ghcr.io/tryweb/ai-engkit:v2.1.1' "$BACKUP/docker-compose.v2.yml" &&
+     grep -qx 'AI_ENGKIT_VERSION=v2.1.1' "$BACKUP/.env.v2" &&
+     [ -f "$BACKUP/legacy-layout.txt" ]; then
+    pass "$mode backup preserves legacy originals and manifest"
+  else fail "$mode backup missing legacy originals or manifest"; fi
+  grep -qx 'AI_ENGKIT_VERSION=latest' "$D/.env" &&
+    pass "$mode env migrated to latest under standard name" || fail "$mode env migration missing"
+  { [ ! -e "$D/.env.v2" ] && [ ! -e "$D/docker-compose.v2.yml" ]; } &&
+    pass "$mode legacy filenames removed from install root" || fail "$mode legacy filenames remain"
+  grep -q 'fixture/new-repo:' "$D/docker-compose.yml" &&
+    pass "$mode uses downloaded new-repository compose" ||
+    fail "$mode did not switch to new repository compose"
+  if [ "$mode" = legacy-overlay ]; then
+    grep -q 'fixture/new-repo:' "$D/admin-data-v2/upgrade-base.yml" &&
+      pass "$mode staged base uses new repository" || fail "$mode staged base lacks new repository"
+    grep -Fq -- '-f ./admin-data-v2/upgrade-base.yml -f' "$D/docker.log" &&
+      pass "$mode pull selects staged base plus overlay" || fail "$mode pull did not select staged base plus overlay"
   fi
 done
 

@@ -5,8 +5,10 @@
 # .env and disjoint `-v2` volumes, and shares NO mutable state with the dev
 # stack (trial/DECISIONS.md D2).
 #
-# This script upgrades ONLY a V2 installation in this layout (fresh installs
-# via install-v2.sh). Older layouts are not converted here.
+# Legacy old-repository installs (docker-compose.v2.yml + .env.v2, image
+# ghcr.io/tryweb/ai-engkit:<pin>) are converted in place: backed up first,
+# renamed to the standard names, any AI_ENGKIT_VERSION pin migrated to
+# latest, then upgraded as above. Fresh installs use install-v2.sh.
 #
 # Design (mirrors upgrade.sh's safety properties):
 #   * non-interactive  * backup-first  * merge-only env  * explicit pull
@@ -17,6 +19,18 @@ REPO_URL="https://raw.githubusercontent.com/tryweb/ai-engkit-v2/main"
 COMPOSE_FILE="docker-compose.yml"
 ENV_FILE=".env"
 ENV_EXAMPLE=".env.example"
+# Legacy V2 layout (pre-standard-names, old repository tryweb/ai-engkit):
+# docker-compose.v2.yml + .env.v2, image ghcr.io/tryweb/ai-engkit:<pin>.
+# detect_legacy_layout() points COMPOSE_FILE/ENV_FILE at these names until
+# convert_legacy_layout() renames them to the standard names, so every
+# existing function (backup, overlay staging, dc(), rollback) keeps working
+# against whichever layout is currently on disk.
+LEGACY_COMPOSE_FILE="docker-compose.v2.yml"
+LEGACY_ENV_FILE=".env.v2"
+UPSTREAM_COMPOSE_FILE="docker-compose.yml"
+LEGACY_LAYOUT=0
+LEGACY_IMAGE=0
+LEGACY_CONVERTED=0
 PROJECT="v2"
 ADMIN_DATA_DIR="admin-data-v2"
 BACKUP_PREFIX="backup_v2_"
@@ -151,15 +165,21 @@ require_host() {
 # empty auto-created directory there is harmless.
 verify_bind_sources() { # $1 = 1 to also require each file to already exist
     local require_exist="${1:-0}" f
-    for f in "$ENV_FILE" "$COMPOSE_FILE" "$ADMIN_DATA_DIR/upgrade-base.yml"; do
+    # Directory traps are checked for both layouts (a legacy .env.v2 left as a
+    # directory breaks the old Admin the same way); existence is only required
+    # for the currently effective layout ($ENV_FILE/$COMPOSE_FILE), which
+    # detect_legacy_layout() points at the legacy names before conversion.
+    for f in "$ENV_FILE" "$COMPOSE_FILE" "$LEGACY_ENV_FILE" "$LEGACY_COMPOSE_FILE" "$ADMIN_DATA_DIR/upgrade-base.yml"; do
         if [ -d "$f" ]; then
             fail "$f is a DIRECTORY, not a file (a previous run let Docker auto-create it from a missing bind source). Remove it and re-run: rm -rf '$f'"
         fi
-        if [ "$require_exist" = "1" ]; then
+    done
+    if [ "$require_exist" = "1" ]; then
+        for f in "$ENV_FILE" "$COMPOSE_FILE" "$ADMIN_DATA_DIR/upgrade-base.yml"; do
             [ -e "$f" ] || fail "$f is missing; Docker would auto-create a directory there and break ai-admin (EISDIR). Run install-v2.sh or restore the file first."
             [ -f "$f" ] || fail "$f is not a regular file"
-        fi
-    done
+        done
+    fi
 }
 
 check_system() {
@@ -208,8 +228,8 @@ guard_line() {
     # verifies afterwards, so a broken current state must not fail the guard.
     local require_exist="${1:-1}"
     header "3. Verifying a V2 installation"
-    if [ ! -f "$COMPOSE_FILE" ]; then
-        fail "No $COMPOSE_FILE in $(pwd). Run this from a V2 install directory, or use install-v2.sh for a fresh install."
+    if [ ! -f "$COMPOSE_FILE" ] && [ ! -f "$LEGACY_COMPOSE_FILE" ]; then
+        fail "No $COMPOSE_FILE (or legacy $LEGACY_COMPOSE_FILE) in $(pwd). Run this from a V2 install directory, or use install-v2.sh for a fresh install."
     fi
     local v1_vols
     v1_vols=$(docker volume ls --format '{{.Name}}' 2>/dev/null \
@@ -219,6 +239,94 @@ guard_line() {
     fi
     ok "V2 installation detected ($COMPOSE_FILE)"
     verify_bind_sources "$require_exist"
+}
+
+# --- Legacy layout (old repository tryweb/ai-engkit V2) ---------------------
+# Old-repo V2 installs use docker-compose.v2.yml + .env.v2 and the image
+# ghcr.io/tryweb/ai-engkit:<pin> (e.g. :v2 or :v2.1.1). This script upgrades
+# such an install in place: the effective filenames point at the legacy names
+# until backup_files() has preserved them, then convert_legacy_layout()
+# renames them to the standard names and the normal flow (staging / compose
+# download / version migration / merge / recreate) takes over. An install
+# that already uses the new repository image is never treated as legacy
+# image-wise, so its explicit version pin is preserved as before.
+detect_legacy_layout() {
+    LEGACY_LAYOUT=0
+    LEGACY_IMAGE=0
+    LEGACY_CONVERTED=0
+    local has_std_c=0 has_leg_c=0 has_std_e=0 has_leg_e=0 f
+    [ -f "$UPSTREAM_COMPOSE_FILE" ] && has_std_c=1
+    [ -f "$LEGACY_COMPOSE_FILE" ] && has_leg_c=1
+    [ -f ".env" ] && has_std_e=1
+    [ -f "$LEGACY_ENV_FILE" ] && has_leg_e=1
+    for f in "$UPSTREAM_COMPOSE_FILE" "$LEGACY_COMPOSE_FILE" "./$ADMIN_DATA_DIR/upgrade-base.yml"; do
+        if [ -f "$f" ] && grep -Eq '^[[:space:]]*image:[[:space:]]*"?ghcr\.io/tryweb/ai-engkit:' "$f"; then
+            LEGACY_IMAGE=1
+        fi
+    done
+    if [ "$has_leg_c" = "1" ] || [ "$has_leg_e" = "1" ]; then
+        if [ "$has_std_c" = "1" ] || [ "$has_std_e" = "1" ]; then
+            fail "Both standard ($UPSTREAM_COMPOSE_FILE/.env) and legacy ($LEGACY_COMPOSE_FILE/$LEGACY_ENV_FILE) layouts are present; refusing to guess which is authoritative. Keep only the layout the running containers were created from (see the com.docker.compose.project.config_files label) and re-run. No files were changed."
+        fi
+        if [ "$has_leg_c" != "1" ] || [ "$has_leg_e" != "1" ]; then
+            fail "Incomplete legacy layout: $LEGACY_COMPOSE_FILE and $LEGACY_ENV_FILE must both exist (found compose=$has_leg_c env=$has_leg_e). Restore the missing file from your backup and re-run. No files were changed."
+        fi
+        LEGACY_LAYOUT=1
+        COMPOSE_FILE="$LEGACY_COMPOSE_FILE"
+        ENV_FILE="$LEGACY_ENV_FILE"
+        info "Legacy V2 layout detected ($LEGACY_COMPOSE_FILE + $LEGACY_ENV_FILE); it will be backed up, converted to $UPSTREAM_COMPOSE_FILE + .env, and upgraded"
+    fi
+    if [ "$LEGACY_IMAGE" = "1" ]; then
+        info "Old-repository image ghcr.io/tryweb/ai-engkit detected; AI_ENGKIT_VERSION will be migrated to latest"
+    fi
+}
+
+convert_legacy_layout() { # $1 = backup dir created by backup_files()
+    local backup_dir="$1"
+    [ "$LEGACY_LAYOUT" = "1" ] || return 0
+    header "Converting legacy layout to standard names"
+    # Manifest in the backup: rollback uses it (or the legacy filenames in the
+    # backup) to restore the old filenames for an old-image recreate.
+    {
+        printf 'legacy_compose=%s\n' "$LEGACY_COMPOSE_FILE"
+        printf 'legacy_env=%s\n' "$LEGACY_ENV_FILE"
+        printf 'standard_compose=%s\n' "$UPSTREAM_COMPOSE_FILE"
+        printf 'standard_env=%s\n' ".env"
+        printf 'legacy_image=%s\n' "$LEGACY_IMAGE"
+    } > "${backup_dir}/legacy-layout.txt"
+    chmod 600 "${backup_dir}/legacy-layout.txt"
+    local tmp
+    tmp="${LEGACY_COMPOSE_FILE}.legacy-tmp.$$"
+    if ! cp "$LEGACY_COMPOSE_FILE" "$tmp" || ! cmp -s "$LEGACY_COMPOSE_FILE" "$tmp"; then
+        rm -f "$tmp"
+        fail "Cannot stage $LEGACY_COMPOSE_FILE for conversion. Restore it from ${backup_dir}/${LEGACY_COMPOSE_FILE} and re-run; no services were changed."
+    fi
+    chmod 644 "$tmp"; chown 1000:1000 "$tmp" 2>/dev/null || true
+    mv "$tmp" "./$UPSTREAM_COMPOSE_FILE" || fail "Cannot install $UPSTREAM_COMPOSE_FILE. Restore: cp ${backup_dir}/${LEGACY_COMPOSE_FILE} ${LEGACY_COMPOSE_FILE}"
+    tmp="${LEGACY_ENV_FILE}.legacy-tmp.$$"
+    if ! cp "$LEGACY_ENV_FILE" "$tmp" || ! cmp -s "$LEGACY_ENV_FILE" "$tmp"; then
+        rm -f "$tmp"
+        fail "Cannot stage $LEGACY_ENV_FILE for conversion. Restore it from ${backup_dir}/${LEGACY_ENV_FILE} and re-run; no services were changed."
+    fi
+    chmod 600 "$tmp"; chown 1000:1000 "$tmp" 2>/dev/null || true
+    mv "$tmp" "./.env" || fail "Cannot install .env. Restore: cp ${backup_dir}/${LEGACY_ENV_FILE} ${LEGACY_ENV_FILE}"
+    rm -f "$LEGACY_COMPOSE_FILE" "$LEGACY_ENV_FILE"
+    COMPOSE_FILE="$UPSTREAM_COMPOSE_FILE"
+    ENV_FILE=".env"
+    LEGACY_LAYOUT=0
+    LEGACY_CONVERTED=1
+    ok "Legacy layout converted to $UPSTREAM_COMPOSE_FILE + .env (originals preserved in ${backup_dir})"
+}
+
+refresh_compose_from_staged() {
+    # Overlay-mode legacy conversion only: the staged (new) base replaces the
+    # converted legacy compose so no old-repository image reference remains in
+    # an active host file. Non-legacy overlay runs never call this.
+    cp "./$ADMIN_DATA_DIR/upgrade-base.yml" "./$UPSTREAM_COMPOSE_FILE" \
+        || fail "Cannot refresh $UPSTREAM_COMPOSE_FILE from the staged base; the staged base remains authoritative for this upgrade"
+    chmod 644 "./$UPSTREAM_COMPOSE_FILE"
+    chown 1000:1000 "./$UPSTREAM_COMPOSE_FILE" 2>/dev/null || true
+    ok "$UPSTREAM_COMPOSE_FILE refreshed from the staged new-repository base"
 }
 
 # --- Domain overlay: detect, resolve, validate, stage, switch ---
@@ -327,8 +435,8 @@ overlay_download_staging() {
     mkdir -p "./$ADMIN_DATA_DIR"
     OVERLAY_STAGING_BASE="./${ADMIN_DATA_DIR}/upgrade-base.yml.staging"
     echo "  Downloading upstream base to ${OVERLAY_STAGING_BASE}..."
-    if ! download "$REPO_URL/$COMPOSE_FILE" "$OVERLAY_STAGING_BASE" || [ ! -s "$OVERLAY_STAGING_BASE" ]; then
-        overlay_staging_fail "Failed to download $COMPOSE_FILE, please check network connection"
+    if ! download "$REPO_URL/$UPSTREAM_COMPOSE_FILE" "$OVERLAY_STAGING_BASE" || [ ! -s "$OVERLAY_STAGING_BASE" ]; then
+        overlay_staging_fail "Failed to download $UPSTREAM_COMPOSE_FILE, please check network connection"
     fi
 
     local project_dir
@@ -423,8 +531,8 @@ backup_files() {
 
 update_compose() {
     header "5. Updating $COMPOSE_FILE"
-    echo "  Downloading latest $COMPOSE_FILE..."
-    if download "$REPO_URL/$COMPOSE_FILE" "${COMPOSE_FILE}.new" && [ -s "${COMPOSE_FILE}.new" ]; then
+    echo "  Downloading latest $UPSTREAM_COMPOSE_FILE..."
+    if download "$REPO_URL/$UPSTREAM_COMPOSE_FILE" "${COMPOSE_FILE}.new" && [ -s "${COMPOSE_FILE}.new" ]; then
         mv "${COMPOSE_FILE}.new" "$COMPOSE_FILE"
         ok "$COMPOSE_FILE updated"
     else
@@ -434,6 +542,7 @@ update_compose() {
 }
 
 VERSION_MIGRATE=0
+LEGACY_IMAGE=0
 preflight_version_migration() {
     local file="$ENV_FILE" line raw value key count=0
     VERSION_MIGRATE=0
@@ -468,7 +577,11 @@ preflight_version_migration() {
             count=$((count + 1))
             [ "$count" -eq 1 ] || fail "Multiple AI_ENGKIT_VERSION assignments in $file; refusing upgrade"
             case "$value" in *[\$\`\{\}\\]*) fail "Interpolated AI_ENGKIT_VERSION in $file is ambiguous; resolve it to a literal tag before upgrading" ;; esac
-            [ "$value" != "v2" ] || VERSION_MIGRATE=1
+            # Legacy channel (v2) always migrates. An old-repository image
+            # (LEGACY_IMAGE=1) migrates any explicit pin (e.g. v2.1.1) too,
+            # because the new repository does not publish the old pin series
+            # under the old name; a new-repository explicit pin is preserved.
+            if [ "$value" = "v2" ] || [ "${LEGACY_IMAGE:-0}" = "1" ]; then VERSION_MIGRATE=1; fi
         fi
     done < "$file"
 }
@@ -498,13 +611,15 @@ apply_version_migration() {
     ' "$file" > "$tmp" || { rm -f "$tmp"; fail "Cannot prepare $file version migration"; }
     if ! cat "$tmp" > "$file"; then
         rm -f "$tmp"
-        if [ -f "${1:-}/$ENV_FILE" ] && cat "${1}/$ENV_FILE" > "$file"; then
+        local restore_src="${1:-}/$ENV_FILE"
+        [ -f "$restore_src" ] || restore_src="${1:-}/${LEGACY_ENV_FILE:-.env.v2}"
+        if [ -n "${1:-}" ] && [ -f "$restore_src" ] && cat "$restore_src" > "$file"; then
             fail "Cannot write $file version migration; restored the original from $1"
         fi
-        fail "Cannot write $file version migration or restore its backup; restore ${1:-backup}/$ENV_FILE before continuing"
+        fail "Cannot write $file version migration or restore its backup; restore ${1:-backup}/$ENV_FILE (or ${LEGACY_ENV_FILE:-.env.v2} for a legacy backup) before continuing"
     fi
     rm -f "$tmp"
-    ok "Migrated AI_ENGKIT_VERSION=v2 to latest in $file"
+    ok "Migrated AI_ENGKIT_VERSION to latest in $file"
 }
 
 merge_env() {
@@ -602,6 +717,20 @@ rollback() {
     OVERLAY_ACTIVE=0
     OVERLAY_REF=""
     OVERLAY_HOST=""
+
+    # Legacy backup (originals stored under the old filenames): restore those
+    # names — the old image's Admin bind mounts expect .env.v2 /
+    # docker-compose.v2.yml — and remove the standard-name files the
+    # conversion created, so no ambiguous standard+legacy pair remains. The
+    # generic restore below then copies backup/<legacy> onto the legacy names.
+    if [ -f "${backup_dir}/${LEGACY_ENV_FILE}" ] && [ -f "${backup_dir}/${LEGACY_COMPOSE_FILE}" ]; then
+        info "Legacy-layout backup detected; restoring $LEGACY_COMPOSE_FILE/$LEGACY_ENV_FILE names"
+        if [ "$COMPOSE_FILE" != "$LEGACY_COMPOSE_FILE" ]; then rm -f "$COMPOSE_FILE"; fi
+        if [ "$ENV_FILE" != "$LEGACY_ENV_FILE" ]; then rm -f "$ENV_FILE"; fi
+        COMPOSE_FILE="$LEGACY_COMPOSE_FILE"
+        ENV_FILE="$LEGACY_ENV_FILE"
+        LEGACY_LAYOUT=1
+    fi
 
     local restored=0
     if [ -f "${backup_dir}/${COMPOSE_FILE}" ]; then
@@ -765,6 +894,7 @@ main() {
     esac
     echo -e "${BOLD}AI-EngKit — V2 line upgrade${NC}"
     require_host
+    detect_legacy_layout
     detect_overlay_configuration
     require_jq_for_overlay
     self_update "$@"
@@ -780,11 +910,14 @@ main() {
     backup_dir=$(backup_files | tail -1)
     if [ "$OVERLAY_ACTIVE" = "1" ]; then
         overlay_download_staging
+        convert_legacy_layout "$backup_dir"
         apply_version_migration "$backup_dir"
         merge_env
         overlay_switch_base
+        [ "$LEGACY_CONVERTED" = "1" ] && refresh_compose_from_staged
         apply
     else
+        convert_legacy_layout "$backup_dir"
         update_compose
         apply_version_migration "$backup_dir"
         merge_env

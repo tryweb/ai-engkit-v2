@@ -22,11 +22,12 @@ setup() {
     extract_functions > "$WORK/$name/functions.sh"
 }
 run_migration() {
-    local name="$1" exported="${2-__unset__}"
+    local name="$1" exported="${2-__unset__}" legacy="${3:-0}"
     (
         cd "$WORK/$name"
         source functions.sh
         ENV_FILE=.env
+        LEGACY_IMAGE="$legacy"
         ok() { :; }
         fail() { echo "$1" >&2; exit 1; }
         unset AI_ENGKIT_VERSION
@@ -81,6 +82,24 @@ fi
 setup pincomment 'AI_ENGKIT_VERSION=v2.8.2 # pinned'
 run_migration pincomment
 assert_line "$WORK/pincomment/.env" 'AI_ENGKIT_VERSION=v2.8.2 # pinned' 'commented pin preserved'
+
+# Old-repository image: any explicit pin migrates to latest (the pin series
+# under the old image name does not carry over to the new repository).
+setup legacypin 'AI_ENGKIT_VERSION=v2.1.1'
+run_migration legacypin __unset__ 1
+assert_line "$WORK/legacypin/.env" 'AI_ENGKIT_VERSION=latest' 'old-image explicit pin migrated to latest'
+
+setup legacyquoted 'AI_ENGKIT_VERSION="v2.1.1"'
+run_migration legacyquoted __unset__ 1
+assert_line "$WORK/legacyquoted/.env" 'AI_ENGKIT_VERSION=latest' 'old-image quoted pin migrated to latest'
+
+setup legacyabsent 'BACKUP_RETENTION=5'
+run_migration legacyabsent __unset__ 1
+assert_line "$WORK/legacyabsent/.env" 'BACKUP_RETENTION=5' 'old-image absent pin stays absent'
+
+setup legacylatest 'AI_ENGKIT_VERSION=latest'
+run_migration legacylatest __unset__ 1
+assert_line "$WORK/legacylatest/.env" 'AI_ENGKIT_VERSION=latest' 'old-image latest pin unchanged'
 
 setup shelloverride 'AI_ENGKIT_VERSION=v2.8.2'
 if run_migration shelloverride v2.8.2 2>/dev/null; then fail 'nonempty exported pin refused'; else

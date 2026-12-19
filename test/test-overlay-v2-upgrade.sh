@@ -121,6 +121,19 @@ make_install() {
   } > "$d/.env"
 }
 
+make_install_legacy() {
+  local d="$1" overlay_env="$2"
+  mkdir -p "$d/extensions" "$d/admin-data-v2"
+  cp "$PROJECT_DIR/upgrade-v2.sh" "$d/upgrade-v2.sh"
+  printf 'services:\n  ai-dev:\n    image: ghcr.io/tryweb/ai-engkit:v2.1.1\n' > "$d/docker-compose.v2.yml"
+  printf 'services:\n  ai-dev:\n    image: ghcr.io/tryweb/ai-engkit:v2.1.1\n' > "$d/admin-data-v2/upgrade-base.yml"
+  printf 'services:\n  ai-dev:\n    environment:\n      FOO: bar\n' > "$d/extensions/ep.yml"
+  {
+    printf 'BACKUP_RETENTION=5\nAI_ENGKIT_VERSION=v2.1.1\n'
+    [ -n "$overlay_env" ] && printf 'AI_ENGKIT_COMPOSE_OVERLAY=%s\n' "$overlay_env"
+  } > "$d/.env.v2"
+}
+
 run_upgrade() {
   local d="$1"
   (
@@ -222,6 +235,102 @@ fi
 grep -q "jq is required" "$D/out.log" \
     && pass "refusal tells how to install jq" \
     || fail "refusal lacks jq instructions"
+
+# ── Legacy layout + valid overlay: convert, stage, refresh compose ──
+D="$WORK/legacy-valid"; make_install_legacy "$D" "ep.yml"
+if run_upgrade "$D"; then
+    pass "legacy overlay upgrade exits 0"
+else
+    fail "legacy overlay upgrade failed"; tail -12 "$D/out.log"
+fi
+[ -f "$D/admin-data-v2/upgrade-base.yml" ] && grep -q "new-upstream" "$D/admin-data-v2/upgrade-base.yml" \
+    && pass "legacy overlay staged base switched" \
+    || fail "legacy overlay staged base not switched"
+grep -q "new-upstream" "$D/docker-compose.yml" \
+    && pass "legacy overlay refreshes docker-compose.yml from staged base" \
+    || fail "legacy overlay docker-compose.yml not refreshed"
+{ [ ! -e "$D/.env.v2" ] && [ ! -e "$D/docker-compose.v2.yml" ]; } \
+    && pass "legacy filenames removed after conversion" \
+    || fail "legacy filenames remain after conversion"
+grep -qx "AI_ENGKIT_VERSION=latest" "$D/.env" \
+    && pass "legacy pin v2.1.1 migrated to latest" \
+    || fail "legacy pin not migrated"
+BACKUP=$(find "$D" -maxdepth 1 -type d -name 'backup_v2_*' | sort | tail -1)
+if [ -n "$BACKUP" ] && [ -f "$BACKUP/.env.v2" ] && [ -f "$BACKUP/docker-compose.v2.yml" ] \
+    && [ -f "$BACKUP/legacy-layout.txt" ] && [ -f "$BACKUP/overlay/ep.yml" ]; then
+    pass "legacy backup holds originals, manifest, and overlay"
+else
+    fail "legacy backup missing artifacts"
+fi
+grep -Fq -- "-f ./admin-data-v2/upgrade-base.yml -f " "$D/docker.log" \
+    && pass "legacy overlay recreate uses staged base + overlay" \
+    || fail "legacy overlay recreate missed staged base flags"
+
+# ── Legacy layout + invalid overlay: refuse before conversion/recreate ──
+D="$WORK/legacy-invalid"; make_install_legacy "$D" "ep.yml"
+export FAKE_OVERLAY_JSON='{"services":{"ai-dev":{"image":"evil"}}}' FAKE_MERGED_JSON="$DEFAULT_MERGED_JSON"
+if (cd "$D" && PATH="$BIN:$PATH" SKIP_SYSTEM_CHECK=1 UPGRADE_SELF_UPDATED=1 AI_ENGKIT_SKIP_HOST_CHECK=1 \
+    FAKE_DOCKER_LOG="$D/docker.log" FAKE_BASE_YML="$BASE_YML" \
+    DEFAULT_OVERLAY_JSON="$DEFAULT_OVERLAY_JSON" DEFAULT_MERGED_JSON="$DEFAULT_MERGED_JSON" \
+    bash "$D/upgrade-v2.sh" > "$D/out.log" 2>&1); then
+    fail "legacy invalid overlay should refuse"
+else
+    pass "legacy invalid overlay refused"
+fi
+unset FAKE_OVERLAY_JSON FAKE_MERGED_JSON
+{ [ -f "$D/.env.v2" ] && grep -qx "AI_ENGKIT_VERSION=v2.1.1" "$D/.env.v2" && [ -f "$D/docker-compose.v2.yml" ] && [ ! -e "$D/docker-compose.yml" ] && [ ! -e "$D/.env" ]; } \
+    && pass "refused legacy upgrade leaves legacy layout untouched" \
+    || fail "refused legacy upgrade mutated the layout"
+[ -n "$(find "$D" -maxdepth 1 -type d -name 'backup_v2_*')" ] \
+    && pass "refused legacy upgrade keeps its backup" \
+    || fail "refused legacy upgrade lost its backup"
+[ ! -e "$D/admin-data-v2/upgrade-base.yml.staging" ] \
+    && pass "refused legacy upgrade cleans staging file" \
+    || fail "refused legacy upgrade left staging file"
+
+# ── Legacy layout + missing jq: refuse before conversion, no backup ──
+D="$WORK/legacy-nojq"; make_install_legacy "$D" "ep.yml"
+if (cd "$D" && PATH="$HIDEPATH" SKIP_SYSTEM_CHECK=1 UPGRADE_SELF_UPDATED=1 AI_ENGKIT_SKIP_HOST_CHECK=1 \
+    FAKE_DOCKER_LOG=/dev/null FAKE_BASE_YML="$BASE_YML" \
+    bash "$D/upgrade-v2.sh" > "$D/out.log" 2>&1); then
+    fail "legacy missing jq should refuse"
+else
+    pass "legacy missing jq refused"
+fi
+grep -q "jq is required" "$D/out.log" \
+    && pass "legacy missing-jq refusal tells how to install jq" \
+    || fail "legacy missing-jq refusal lacks instructions"
+{ [ -f "$D/.env.v2" ] && [ ! -e "$D/.env" ] && [ ! -e "$D/docker-compose.yml" ] && [ -z "$(find "$D" -maxdepth 1 -type d -name 'backup_v2_*')" ]; } \
+    && pass "missing jq leaves legacy layout untouched with no backup" \
+    || fail "missing jq mutated legacy layout"
+
+# ── Rollback from a legacy backup: old filenames and pin restored ──
+D="$WORK/legacy-rb"; mkdir -p "$D/admin-data-v2"
+cp "$PROJECT_DIR/upgrade-v2.sh" "$D/upgrade-v2.sh"
+printf 'services:\n  ai-dev:\n    image: ghcr.io/tryweb/ai-engkit-v2:latest\n' > "$D/docker-compose.yml"
+printf 'BACKUP_RETENTION=5\nAI_ENGKIT_VERSION=latest\n' > "$D/.env"
+printf 'services:\n  ai-dev:\n    image: ghcr.io/tryweb/ai-engkit:v2.1.1\n' > "$D/admin-data-v2/upgrade-base.yml"
+BACKUP_RB="$D/backup_v2_20261201_000000"; mkdir -p "$BACKUP_RB"
+printf 'services:\n  ai-dev:\n    image: ghcr.io/tryweb/ai-engkit:v2.1.1\n' > "$BACKUP_RB/docker-compose.v2.yml"
+printf 'BACKUP_RETENTION=5\nAI_ENGKIT_VERSION=v2.1.1\n' > "$BACKUP_RB/.env.v2"
+printf 'legacy_compose=docker-compose.v2.yml\nlegacy_env=.env.v2\n' > "$BACKUP_RB/legacy-layout.txt"
+if (cd "$D" && PATH="$BIN:$PATH" SKIP_SYSTEM_CHECK=1 UPGRADE_SELF_UPDATED=1 AI_ENGKIT_SKIP_HOST_CHECK=1 \
+    FAKE_DOCKER_LOG="$D/docker.log" FAKE_BASE_YML="$BASE_YML" \
+    DEFAULT_OVERLAY_JSON="$DEFAULT_OVERLAY_JSON" DEFAULT_MERGED_JSON="$DEFAULT_MERGED_JSON" \
+    bash "$D/upgrade-v2.sh" --rollback "$BACKUP_RB" > "$D/rb.log" 2>&1); then
+    pass "--rollback exits 0 on legacy backup"
+else
+    fail "--rollback failed on legacy backup"; tail -12 "$D/rb.log"
+fi
+{ [ -f "$D/.env.v2" ] && grep -qx "AI_ENGKIT_VERSION=v2.1.1" "$D/.env.v2" && [ -f "$D/docker-compose.v2.yml" ] && grep -q "ghcr.io/tryweb/ai-engkit:v2.1.1" "$D/docker-compose.v2.yml"; } \
+    && pass "legacy rollback restores old filenames and pin" \
+    || fail "legacy rollback did not restore old layout"
+{ [ ! -e "$D/.env" ] && [ ! -e "$D/docker-compose.yml" ]; } \
+    && pass "legacy rollback removes standard-name files" \
+    || fail "legacy rollback left standard-name files"
+grep -Fq -- "--env-file .env.v2 -f docker-compose.v2.yml up -d --force-recreate" "$D/docker.log" \
+    && pass "legacy rollback recreates with legacy filenames" \
+    || fail "legacy rollback recreate missed legacy flags"
 
 # ── No overlay: base-only behavior unchanged ──
 D="$WORK/base"; make_install "$D" ""
