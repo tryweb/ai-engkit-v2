@@ -263,14 +263,15 @@ else
 fi
 
 # No-arg form picks the latest backup.
-mkdir -p "$SANDBOX/backup_v2_20261209_000000"
-cp "$SANDBOX/backup_v2_20261201_000000/docker-compose.v2.yml" "$SANDBOX/backup_v2_20261209_000000/docker-compose.v2.yml"
-cp "$SANDBOX/backup_v2_20261201_000000/.env.v2" "$SANDBOX/backup_v2_20261209_000000/.env.v2"
+LATEST_BACKUP="$SANDBOX/backup_v2_20991231_235959"
+mkdir -p "$LATEST_BACKUP"
+cp "$SANDBOX/backup_v2_20261201_000000/docker-compose.v2.yml" "$LATEST_BACKUP/docker-compose.v2.yml"
+cp "$SANDBOX/backup_v2_20261201_000000/.env.v2" "$LATEST_BACKUP/.env.v2"
 sed -i 's/2\.8\.2/2.9.0/' "$SANDBOX/docker-compose.v2.yml" "$SANDBOX/.env.v2"
 if (cd "$SANDBOX" && PATH="$FLAG_BIN:$PATH" AI_ENGKIT_SKIP_HOST_CHECK=1 SKIP_SYSTEM_CHECK=1 \
     UPGRADE_SELF_UPDATED=1 "$PROJECT_DIR/upgrade-v2.sh" --rollback \
     > "$FLAG_WORK/rollback-latest.log" 2>&1) \
-    && grep -Fq "backup_v2_20261209_000000" "$FLAG_WORK/rollback-latest.log"; then
+    && grep -Fq "$(basename "$LATEST_BACKUP")" "$FLAG_WORK/rollback-latest.log"; then
     pass "--rollback without args uses the latest backup"
 else
     fail "--rollback without args did not use the latest backup"

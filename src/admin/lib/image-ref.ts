@@ -5,21 +5,19 @@ const REGISTRY_IMAGE = "ghcr.io/tryweb/ai-engkit-v2";
 /**
  * Stable channel for the running line.
  *
- * The V2 line promotes to its own `:v2` tag; V1 keeps `:latest`. Falling back
- * to `:latest` on the V2 line would silently pull and deploy the V1 image into
- * a V2 stack (whose volumes are disjoint and whose runtime is OpenCode 2).
+ * The V2 repository promotes its own `:latest`; the separate V1 image keeps
+ * its own channel.
  */
 export function resolveStableChannel(): string {
-  return "v2";
+  return "latest";
 }
 
 /**
  * Resolve the deployable image reference.
  *
  * Production environments can pin a version via AI_ENGKIT_VERSION in
- * /opt/ai-engkit/.env (e.g. v2.0.0); unset falls back to the running line's
- * stable channel, which only moves on explicit promotion through the
- * Promote stable workflow.
+ * /opt/ai-engkit/.env.v2 (e.g. v2.0.0); unset falls back to the stable
+ * channel, which moves only on promotion.
  */
 export function resolveImageRef(): string {
   const version = resolvePinnedVersion();
@@ -27,13 +25,13 @@ export function resolveImageRef(): string {
 }
 
 /**
- * Resolve the pinned version tag, or "" when following the stable channel.
+ * Resolve the explicitly configured tag, or "" when using the default.
  *
  * Restart helpers propagate this as `-e AI_ENGKIT_VERSION=<pin>` so the inner
- * `docker compose up` interpolates `${AI_ENGKIT_VERSION:-v2}` to the same
+ * `docker compose up` interpolates `${AI_ENGKIT_VERSION:-latest}` to the same
  * tag the helper image was resolved from. Without it the inner compose
  * re-resolves the tag from `--env-file` alone, which can disagree with the
- * helper image and recreate the service on `:v2` in a pinned environment.
+ * helper image and recreate the service on `:latest` when unpinned.
  */
 export function resolvePinnedVersion(): string {
   return readEnvFile().AI_ENGKIT_VERSION?.trim() ?? "";

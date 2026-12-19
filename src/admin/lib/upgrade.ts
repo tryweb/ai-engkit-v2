@@ -53,7 +53,7 @@ const V2_ASSET_REF = "main";
  * rolling channels use the V2 repository's main branch.
  */
 function upstreamRef(version = readEnvFile().AI_ENGKIT_VERSION?.trim()): string {
-  if (version === "v2-dev") return V2_ASSET_REF;
+  if (version === "v2-dev" || version === "latest") return V2_ASSET_REF;
   if (version) return version;
   return V2_ASSET_REF;
 }
@@ -357,7 +357,7 @@ export async function runUpgrade(deps: UpgradeDeps = {}): Promise<boolean> {
   // Dev build guard: version=dev indicates a locally-built image, skip upgrade
   const localVersion = readLocalVersion();
   if (localVersion === "dev") {
-  throw new Error("Dev build detected. Upgrade is only available for production releases (ghcr.io/tryweb/ai-engkit-v2:v2).");
+    throw new Error("Dev build detected. Upgrade is only available for production releases (ghcr.io/tryweb/ai-engkit-v2:latest).");
   }
 
   currentState = "running";

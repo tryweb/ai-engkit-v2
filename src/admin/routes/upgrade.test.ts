@@ -30,13 +30,25 @@ function fixture(overrides: Partial<UpgradeRoutesDeps> = {}) {
   return { app, post, state };
 }
 
-describe("V2 upgrade discovery", () => {
+describe("stable upgrade discovery", () => {
   test("filters other majors and returns current, configured and official versions", async () => {
     const { app, state } = fixture();
     state.env.AI_ENGKIT_VERSION = " v2.0.26 ";
     const response = await app.request("http://localhost/api/upgrade/versions");
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ versions: ["v2.0.27", "v2.0.26"], current_version: "v2.0.27", configured_version: "v2.0.26", official_version: "v2.0.27" });
+  });
+
+  test("treats configured latest as the unpinned official channel", async () => {
+    const { app, state } = fixture();
+    state.env.AI_ENGKIT_VERSION = "latest";
+    const response = await app.request("http://localhost/api/upgrade/versions");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      configured_version: null,
+      official_version: "v2.0.27",
+      versions: ["v2.0.27", "v2.0.26"],
+    });
   });
 
   test("does not expose another major as the official target", async () => {

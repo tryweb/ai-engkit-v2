@@ -161,8 +161,8 @@ export function createAdminRoutes(overrides: Partial<AdminRoutesDeps> = {}): Hon
     const helperImage = (deps.resolveHelperImage ?? resolveImageRef)();
     // Single source of truth for the tag: the helper container inherits the
     // pin as shell env so the inner `compose up` interpolates
-    // `${AI_ENGKIT_VERSION:-v2}` to the same tag (shell wins over
-    // --env-file). Empty keeps the stable-channel/:v2 semantics.
+    // `${AI_ENGKIT_VERSION:-latest}` to the same tag (shell wins over
+    // --env-file). Empty keeps the stable-channel/:latest semantics.
     const pinnedVersion = (deps.resolvePinnedVersion ?? resolvePinnedVersion)();
     const helperName = `ai-engkit-admin-restart-${crypto.randomUUID()}`;
     const projectDirectory = overlayActive ? hostProjectDirectory(baseFile, resolvedBase) : null;

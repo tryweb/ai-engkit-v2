@@ -1,7 +1,7 @@
 # Promote a published release to the stable channel.
 #
 # This repository contains only the V2 line: promotion accepts v2.x.y tags,
-# moves :v2 after validation, and marks the promoted GitHub release as latest.
+# moves :latest after validation, and marks the promoted GitHub release as latest.
 #
 name: Promote stable image channel
 
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'V2 release tag to promote to :v2 and mark latest (e.g. v2.0.3)'
+        description: 'V2 release tag to promote to :latest and mark latest (e.g. v2.0.3)'
         required: true
         type: string
 
@@ -46,7 +46,7 @@ jobs:
       - name: Resolve promotion channel
         id: channel
         run: |
-          echo "channel=v2" >> "$GITHUB_OUTPUT"
+          echo "channel=latest" >> "$GITHUB_OUTPUT"
 
       # Re-tag the EXISTING published image — same digest, never rebuilt.
       - name: Promote image tag to the channel
@@ -56,10 +56,10 @@ jobs:
           set -euo pipefail
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
           docker pull "${IMAGE}:${VERSION}"
-          docker tag "${IMAGE}:${VERSION}" "${IMAGE}:v2"
-          docker push "${IMAGE}:v2"
-          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE}:v2" | cut -f2 -d'@')
-          echo "::notice::Promoted ${VERSION} to v2 (digest sha256:${DIGEST})"
+          docker tag "${IMAGE}:${VERSION}" "${IMAGE}:latest"
+          docker push "${IMAGE}:latest"
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE}:latest" | cut -f2 -d'@')
+          echo "::notice::Promoted ${VERSION} to latest (digest sha256:${DIGEST})"
 
       - name: Mark GitHub Release as latest
         env:
@@ -86,6 +86,6 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          echo "### Promoted \`${VERSION}\` to \`:v2\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Promoted \`${VERSION}\` to \`:latest\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Digest moved as-is (no rebuild)" >> "$GITHUB_STEP_SUMMARY"
           echo "- GitHub Release marked as latest" >> "$GITHUB_STEP_SUMMARY"

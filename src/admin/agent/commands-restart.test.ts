@@ -51,7 +51,7 @@ const restartDeps = {
 
 // Force the compose branch even in dev environments where
 // /opt/ai-engkit/compose.yml does not exist.
-const PULL_CMD = "pull ghcr.io/tryweb/ai-engkit-v2:v2 2>&1";
+const PULL_CMD = "pull ghcr.io/tryweb/ai-engkit-v2:latest 2>&1";
 const aiDevComposeCmd = (envFile = "/opt/ai-engkit/.env") =>
   `compose -p test-proj --env-file ${envFile} -f /opt/ai-engkit/compose.yml up -d --force-recreate ai-dev 2>&1`;
 const aiAdminHelperArgs = (envFile = "/opt/ai-engkit/.env") => {
@@ -64,7 +64,7 @@ const aiAdminHelperArgs = (envFile = "/opt/ai-engkit/.env") => {
   "-v", `${envSource}:${envSource}:ro`,
   "-v", "/root/docker-compose.yml:/root/docker-compose.yml:ro",
   "-v", "/var/run/docker.sock:/var/run/docker.sock",
-  "ghcr.io/tryweb/ai-engkit-v2:v2",
+  "ghcr.io/tryweb/ai-engkit-v2:latest",
   "compose", "-p", "test-proj",
   "--env-file", envSource,
   "-f", "/root/docker-compose.yml",
@@ -129,7 +129,7 @@ describe("real restartContainer", () => {
       "-v", `${bindSources["/opt/ai-engkit/.env"] ?? "/root/.env"}:${bindSources["/opt/ai-engkit/.env"] ?? "/root/.env"}:ro`,
       "-v", "/root/admin-data/upgrade-base.yml:/root/admin-data/upgrade-base.yml:ro",
       "-v", "/var/run/docker.sock:/var/run/docker.sock",
-      "ghcr.io/tryweb/ai-engkit-v2:v2",
+      "ghcr.io/tryweb/ai-engkit-v2:latest",
       "compose", "-p", "test-proj",
       "--project-directory", "/root",
       "--env-file", bindSources["/opt/ai-engkit/.env"] ?? "/root/.env",
@@ -168,7 +168,7 @@ describe("real restartContainer", () => {
 
 describe("real restartContainer (V2 line)", () => {
   const restartDeps = restartDepsV2;
-  const V2_PULL_CMD = "pull ghcr.io/tryweb/ai-engkit-v2:v2 2>&1";
+    const V2_PULL_CMD = "pull ghcr.io/tryweb/ai-engkit-v2:latest 2>&1";
 
   test("ai-admin pulls the v2 image, then recreates from compose via a helper container", async () => {
     bindSources = {
@@ -192,7 +192,7 @@ describe("real restartContainer (V2 line)", () => {
       "-v", "/root/.env.v2:/root/.env.v2:ro",
       "-v", "/root/docker-compose.yml:/root/docker-compose.yml:ro",
       "-v", "/var/run/docker.sock:/var/run/docker.sock",
-      "ghcr.io/tryweb/ai-engkit-v2:v2",
+      "ghcr.io/tryweb/ai-engkit-v2:latest",
       "compose", "-p", "test-proj",
       "--env-file", "/root/.env.v2",
       "-f", "/root/docker-compose.yml",

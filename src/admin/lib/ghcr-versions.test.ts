@@ -382,7 +382,7 @@ describe("discoverGhcrVersions integration + cache", () => {
     expect(cached?.result.warning).toBe(result.warning);
   });
 
-  test("v2 channel resolves official via v2 digest, not latest", async () => {
+  test("latest channel resolves official via latest digest", async () => {
     const tags = ["latest", "v2", "v1.0.0", "v2.0.1", "v2.0.0", "v1.1.0"];
     const digestsLatest = { latest: "sha256:v1", v2: "sha256:v2", "v2.0.1": "sha256:v2", "v2.0.0": "sha256:other", "v1.1.0": "sha256:v1" };
     const rLatest = await discoverGhcrVersions({ fetchImpl: ghcrFetch(tags, digestsLatest), stableTag: "latest" });
@@ -392,7 +392,7 @@ describe("discoverGhcrVersions integration + cache", () => {
     expect(rV2.officialVersion).toBe("v2.0.1");
   });
 
-  test("cache is per-channel (no collision)", async () => {
+  test("cache is per channel (no collision)", async () => {
     const tagsV1 = ["v1.0.0"];
     const digestsV1 = { latest: "sha256:a", "v1.0.0": "sha256:a" };
     const tagsV2 = ["v2.0.0"];

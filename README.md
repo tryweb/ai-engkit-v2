@@ -6,7 +6,7 @@ AI-EngKit packages [OpenCode](https://opencode.ai), [OpenChamber](https://opench
 
 It is for people who want a ready-to-run AI coding workspace without assembling and maintaining the toolchain by hand. It is **not** a hosted AI service and is designed for trusted development environments.
 
-This repository (`tryweb/ai-engkit-v2`) is the independent V2 project on `main`: native OpenCode 2 agent runtime with **no `oh-my-openagent`** and fully disjoint `-v2` volumes. The separate [`tryweb/ai-engkit`](https://github.com/tryweb/ai-engkit) repository is the legacy V1 project (OpenCode 1.x + `oh-my-openagent`); its `main` branch and `:latest` image channel remain V1. V2 releases use versioned `v2.*` tags and the stable `:v2` image channel.
+This repository (`tryweb/ai-engkit-v2`) is the independent V2 project on `main`: native OpenCode 2 agent runtime with **no `oh-my-openagent`** and fully disjoint `-v2` volumes. The separate [`tryweb/ai-engkit`](https://github.com/tryweb/ai-engkit) repository is the legacy V1 project (OpenCode 1.x + `oh-my-openagent`); its `main` branch and `:latest` image channel remain V1. V2 releases use versioned `v2.*` tags and the stable `ghcr.io/tryweb/ai-engkit-v2:latest` image channel, updated only by promotion.
 
 [![CI](https://github.com/tryweb/ai-engkit-v2/actions/workflows/ci.yml/badge.svg)](https://github.com/tryweb/ai-engkit-v2/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
@@ -101,12 +101,18 @@ Upgrade with the same script the installer fetched (or pipe it directly):
 
 The upgrade script backs up the Compose file and `.env.v2` into `backup_v2_<timestamp>/`, downloads the latest Compose configuration, merges newly introduced variables without overwriting custom values, pulls the image, recreates the services, waits for them to report running, and prunes old backups beyond `BACKUP_RETENTION` (default 5). The V2 line never shares state with V1 — the upgrade refuses a V1 directory and warns on V1 volumes.
 
+When moving an existing V2 install from the former `:v2` channel, run the **new repository's** `upgrade-v2.sh` from the existing install directory. The script changes an explicit `AI_ENGKIT_VERSION=v2` in `.env.v2` to `latest` after backup; an unset value follows the new default, and explicit release pins are preserved. A pin must exist in the new image repository or the pull will fail. To avoid a shell variable overriding the saved setting, unset an exported `AI_ENGKIT_VERSION` before running the upgrade. Interpolated or duplicate version assignments are refused and must be resolved manually. Back up important volumes and verify the database snapshot independently before migration: the script may skip the snapshot if it cannot create it. Cross-repository migration should be tested on a disposable host before production use.
+
+The old new-repository `:v2` tag is not updated by future promotions; do not rely on it for updates. The separate V1 image repository is unaffected.
+
 One-click rollback to any backup (snapshots the current, possibly broken state first, so nothing is lost):
 
 ```bash
 ./upgrade-v2.sh --rollback                 # latest backup_v2_* directory
 ./upgrade-v2.sh --rollback backup_v2_20261201_000000
 ```
+
+Rollback restores the saved Compose and environment files, but a moving image tag can resolve to a different digest; it does not guarantee recovery of the previous image. Preserve and verify the previous version tag or digest and database backup separately. For the shared stable channel, an operator can re-promote a known-good version tag.
 
 ### Domain overlay (optional)
 
@@ -155,7 +161,7 @@ Copy `.env.v2.example` to `.env.v2` when configuring a checkout manually. The in
 |----------|--------------------|---------|
 | `CHAMBER_V2_PORT` | `8002` | Host port for OpenChamber |
 | `ADMIN_V2_PORT` | `8082` | Host port for the Admin Dashboard |
-| `AI_ENGKIT_VERSION` | unset (`v2`) | Optional image/release tag to pin |
+| `AI_ENGKIT_VERSION` | unset (`latest`) | Optional image/release tag to pin |
 | `OPENCODE_SERVER_PASSWORD` | `devonly` in example | OpenCode API password; replace it |
 | `OPENCHAMBER_UI_PASSWORD` | `chamber` in example | OpenChamber password; replace the example value |
 | `OPENCHAMBER_HOST` | `0.0.0.0` | Bind address for OpenChamber |

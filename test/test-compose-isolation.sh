@@ -56,10 +56,10 @@ check_v2_compose() { # $1 = file, $2 = expected project, $3 = volume suffix, $4 
   local file="$1" project="$2" suffix="$3" ports_re="$4" json vols
   json="$(docker compose -f "$file" config --format json)"
   if [ "$file" = "docker-compose.v2.yml" ]; then
-    [ "$(printf '%s' "$json" | jq -r '.services["ai-dev"].image')" = "ghcr.io/tryweb/ai-engkit-v2:${AI_ENGKIT_VERSION:-v2}" ] \
-      || fail "V2 production image does not use the independent ai-engkit-v2 GHCR repository and stable v2 default"
-    [ "$(printf '%s' "$json" | jq -r '.services["ai-admin"].image')" = "ghcr.io/tryweb/ai-engkit-v2:${AI_ENGKIT_VERSION:-v2}" ] \
-      || fail "V2 admin image does not use the independent ai-engkit-v2 GHCR repository and stable v2 default"
+    [ "$(printf '%s' "$json" | jq -r '.services["ai-dev"].image')" = "ghcr.io/tryweb/ai-engkit-v2:${AI_ENGKIT_VERSION:-latest}" ] \
+      || fail "V2 production image does not use the independent ai-engkit-v2 GHCR repository and stable latest default"
+    [ "$(printf '%s' "$json" | jq -r '.services["ai-admin"].image')" = "ghcr.io/tryweb/ai-engkit-v2:${AI_ENGKIT_VERSION:-latest}" ] \
+      || fail "V2 admin image does not use the independent ai-engkit-v2 GHCR repository and stable latest default"
   fi
   [ "$(printf '%s' "$json" | jq -r '.name')" = "$project" ] \
     || fail "$file resolves to project '$(printf '%s' "$json" | jq -r '.name')', expected '$project'"

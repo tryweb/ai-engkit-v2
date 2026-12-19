@@ -32,7 +32,7 @@ on:
         type: string
         default: ''
       v2_baseline_image:
-        description: 'Trusted V2 image reference for a manual verification run when :v2 is not yet published'
+        description: 'Trusted V2 image reference for a manual verification run when :latest is not yet published'
         required: false
         type: string
         default: ''
@@ -71,6 +71,15 @@ jobs:
 
       - name: Version-pin checker regression
         run: bash test/test-check-versions.sh
+
+      - name: Stable image channel workflow regression
+        run: bash test/test-stable-channel-workflows.sh
+
+      - name: Stable image channel migration regression
+        run: bash test/test-upgrade-v2-version-migration.sh
+
+      - name: Stable image channel upgrade flow
+        run: bash test/test-latest-migration-flow.sh
 
       - name: Deferred legacy config importer regression
         run: bash test/test-migrate-omo-to-native.sh
@@ -215,8 +224,8 @@ jobs:
           # Fail closed when the independent V2 baseline is absent. For initial
           # setup only, an operator may dispatch CI with a trusted prior V2
           # image reference; never compare the candidate to itself.
-          if docker pull "${IMAGE}:v2"; then
-            echo "image=${IMAGE}:v2" >> "$GITHUB_OUTPUT"
+          if docker pull "${IMAGE}:latest"; then
+            echo "image=${IMAGE}:latest" >> "$GITHUB_OUTPUT"
           elif docker pull "${IMAGE}:bootstrap-baseline-v2.1.0"; then
             echo "image=${IMAGE}:bootstrap-baseline-v2.1.0" >> "$GITHUB_OUTPUT"
           elif [[ "${{ github.event_name }}" == "workflow_dispatch" && -n "$V2_BASELINE_IMAGE" ]]; then
@@ -227,9 +236,9 @@ jobs:
             fi
             docker pull "$SEED_IMAGE"
             echo "image=${SEED_IMAGE}" >> "$GITHUB_OUTPUT"
-            echo "::notice::Using operator-supplied trusted V2 baseline ${SEED_IMAGE}; publish/seed this repository's :v2 tag before normal main-branch CI."
+            echo "::notice::Using operator-supplied trusted V2 baseline ${SEED_IMAGE}; promote a release to :latest before normal main-branch CI."
           else
-            echo "::error::Published V2 baseline ${IMAGE}:v2 is missing. Fail closed: manually seed :v2 from a trusted prior V2 image, or dispatch with v2_baseline_image set to that trusted GHCR image:tag."
+            echo "::error::Published V2 baseline ${IMAGE}:latest is missing. Fail closed: promote a trusted prior V2 release to :latest, or dispatch with v2_baseline_image set to that trusted GHCR image:tag."
             exit 1
           fi
 

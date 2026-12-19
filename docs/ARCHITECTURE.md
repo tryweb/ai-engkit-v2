@@ -2,7 +2,7 @@
 
 This document explains the AI-EngKit **V2 line** system architecture, the relationships between components, and the main data flows.
 
-> **Project scope:** this repository (`tryweb/ai-engkit-v2`, `main` branch) contains only V2: native OpenCode 2 with no `oh-my-openagent`, separate `-v2` volumes, compose file `docker-compose.v2.yml`, env file `.env.v2`, and stable image channel `ghcr.io/tryweb/ai-engkit:v2`. V1 remains in the separate `tryweb/ai-engkit` repository and uses `:latest`.
+> **Project scope:** this repository (`tryweb/ai-engkit-v2`, `main` branch) contains only V2: native OpenCode 2 with no `oh-my-openagent`, separate `-v2` volumes, compose file `docker-compose.v2.yml`, env file `.env.v2`, and stable image channel `ghcr.io/tryweb/ai-engkit-v2:latest`. V1 remains in the separate `tryweb/ai-engkit` repository and uses its own `:latest`.
 
 ## Table of Contents
 
@@ -69,7 +69,7 @@ graph TB
 
 ## Service Architecture
 
-Compose project name is **`v2`** (`name: v2` in `docker-compose.v2.yml`). The image channel is `ghcr.io/tryweb/ai-engkit:${AI_ENGKIT_VERSION:-v2}` (override with `AI_ENGKIT_VERSION`; the dev stack `docker-compose.v2.dev.yml`, project `v2dev`, builds the image locally instead of pulling).
+Compose project name is **`v2`** (`name: v2` in `docker-compose.v2.yml`). The image channel is `ghcr.io/tryweb/ai-engkit-v2:${AI_ENGKIT_VERSION:-latest}` (override with `AI_ENGKIT_VERSION`; the dev stack `docker-compose.v2.dev.yml`, project `v2dev`, builds the image locally instead of pulling).
 
 ### Primary Services
 
@@ -220,7 +220,7 @@ Rollback is one click and never destroys evidence — the current (possibly brok
 # or: make rollback [BACKUP=backup_v2_...]
 ```
 
-The Admin API upgrade path (`POST /api/upgrade`) is version-gated to the V2 major line (`v2.x.y`, plus `v2-dev` on dev builds) with `v2` as the stable tag, and persists the target via `AI_ENGKIT_VERSION` (or clears it for the official target) before running.
+The Admin API upgrade path (`POST /api/upgrade`) is version-gated to the V2 major line (`v2.x.y`, plus `v2-dev` on dev builds) with `latest` as the stable tag, and persists the target via `AI_ENGKIT_VERSION` (or clears it for the official target) before running.
 
 ### Key Decisions
 
@@ -247,7 +247,7 @@ The Admin API upgrade path (`POST /api/upgrade`) is version-gated to the V2 majo
 | `OPENCODE_SERVER_PASSWORD` | `devonly` | OpenCode API authentication (replace in real deployments) |
 | `OPENCHAMBER_UI_PASSWORD` | `chamber` | Web UI authentication (replace in real deployments) |
 | `OPENCHAMBER_HOST` | `0.0.0.0` | Bind address for OpenChamber |
-| `AI_ENGKIT_VERSION` | unset (follows `:v2` channel) | Optional image/release tag to pin |
+| `AI_ENGKIT_VERSION` | unset (follows `:latest` channel) | Optional image/release tag to pin |
 | `WORKSPACE_PATH` | named volume `workspace-v2` | Set an **absolute host path** for a bind-mounted workspace |
 | `BACKUP_RETENTION` | `5` | How many `backup_v2_*` directories `upgrade-v2.sh` keeps |
 | `BREW_PACKAGES` | `go` | Extra brew packages installed at container start |
@@ -776,7 +776,7 @@ The opencode `plugin` list is **empty by design** — there is no `oh-my-openage
 
 ### Plugin Version Management
 
-`AI_ENGKIT_VERSION` selects the deployed V2 image tag and remains unset (following the `:v2` channel) by default in `docker-compose.v2.yml`. The baked plugin sources live in-tree under `src/v2-plugins/` and are compiled during `docker build` against the matching `@opencode/plugin` version — there is no separate plugin version pin to manage at deploy time. The V2 dev stack (`docker-compose.v2.dev.yml`) builds the image locally:
+`AI_ENGKIT_VERSION` selects the deployed V2 image tag and remains unset (following the `:latest` channel) by default in `docker-compose.v2.yml`. The baked plugin sources live in-tree under `src/v2-plugins/` and are compiled during `docker build` against the matching `@opencode/plugin` version — there is no separate plugin version pin to manage at deploy time. The V2 dev stack (`docker-compose.v2.dev.yml`) builds the image locally:
 
 ```bash
 # V2 dev: build locally, run on 8003/8083

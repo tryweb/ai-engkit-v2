@@ -4,8 +4,8 @@
 # Rationale: opencode #42260 — the V2 binary migrates the shared opencode.db in
 # place and breaks V1, so every V2 volume is `-v2` suffixed and never shared
 # with V1 prod/dev or the V2 dev stack (`-v2dev`).
-# Pulable V2 channel: `:v2` (override with AI_ENGKIT_VERSION). Published by
-# ci.yml's push-v2 job; the V2 dev stack builds the image locally instead.
+# Stable V2 channel: `:latest` (override with AI_ENGKIT_VERSION). Published by
+# promote.yml; the V2 dev stack builds the image locally instead.
 # The ai-admin service keeps the host bind mounts the Admin UI upgrade path
 # writes (compose, .env, admin-data, backups) — unlike the V2 dev stack, which
 # runs entirely from volumes. Those file-level binds only resolve when Compose
@@ -19,7 +19,7 @@ name: v2
 
 services:
   ai-dev:
-    image: ghcr.io/tryweb/ai-engkit-v2:${AI_ENGKIT_VERSION:-v2}
+    image: ghcr.io/tryweb/ai-engkit-v2:${AI_ENGKIT_VERSION:-latest}
     container_name: ai-engkit-v2
     ports:
       - "${CHAMBER_V2_PORT:-8002}:3000"
@@ -47,7 +47,7 @@ services:
     restart: unless-stopped
 
   ai-admin:
-    image: ghcr.io/tryweb/ai-engkit-v2:${AI_ENGKIT_VERSION:-v2}
+    image: ghcr.io/tryweb/ai-engkit-v2:${AI_ENGKIT_VERSION:-latest}
     container_name: ai-engkit-admin-v2
     entrypoint: ["/usr/bin/tini", "--", "/entrypoint.sh"]
     working_dir: /opt/admin

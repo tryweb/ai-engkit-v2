@@ -435,6 +435,80 @@ update_compose() {
     fi
 }
 
+VERSION_MIGRATE=0
+preflight_version_migration() {
+    local file="$ENV_FILE" line raw value key count=0
+    VERSION_MIGRATE=0
+    if [ "${AI_ENGKIT_VERSION+x}" = x ]; then
+        fail "AI_ENGKIT_VERSION is exported in the shell and overrides $ENV_FILE; unset it before upgrading (current value is not changed)"
+    fi
+    [ -f "$file" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line#"${line%%[![:space:]]*}"}"
+        case "$line" in \#*|'') continue ;; esac
+        case "$line" in export[[:space:]]*) line="${line#export}"; line="${line#"${line%%[![:space:]]*}"}" ;; esac
+        key="${line%%=*}"
+        key="${key%"${key##*[![:space:]]}"}"
+        if [ "$key" = "AI_ENGKIT_VERSION" ]; then
+            raw="${line#*=}"
+            raw="${raw#"${raw%%[![:space:]]*}"}"
+            # Inline comments are only unambiguous when whitespace separates
+            # the comment; quoted values are handled as a whole.
+            case "$raw" in
+                \"*\"|\'*\') ;;
+                *[[:space:]]\#*) raw="${raw%%[[:space:]]\#*}"; raw="${raw%"${raw##*[![:space:]]}"}" ;;
+                *[\$\`\\]*) fail "Interpolated AI_ENGKIT_VERSION in $file is ambiguous; resolve it to a literal tag before upgrading" ;;
+            esac
+            raw="${raw%"${raw##*[![:space:]]}"}"
+            case "$raw" in
+                \"*\") value="${raw:1:${#raw}-2}" ;;
+                \'*\') value="${raw:1:${#raw}-2}" ;;
+                \"*|\'*) fail "Ambiguous AI_ENGKIT_VERSION assignment in $file; refusing upgrade" ;;
+                *[[:space:]]*) fail "Ambiguous AI_ENGKIT_VERSION assignment in $file; refusing upgrade" ;;
+                *) value="$raw" ;;
+            esac
+            count=$((count + 1))
+            [ "$count" -eq 1 ] || fail "Multiple AI_ENGKIT_VERSION assignments in $file; refusing upgrade"
+            case "$value" in *[\$\`\{\}\\]*) fail "Interpolated AI_ENGKIT_VERSION in $file is ambiguous; resolve it to a literal tag before upgrading" ;; esac
+            [ "$value" != "v2" ] || VERSION_MIGRATE=1
+        fi
+    done < "$file"
+}
+
+apply_version_migration() {
+    [ "$VERSION_MIGRATE" = "1" ] || return 0
+    local file="$ENV_FILE" tmp
+    tmp=$(mktemp "${file}.XXXXXX") || fail "Cannot stage $file version migration"
+    chmod 600 "$tmp"
+    awk '
+      /^[[:space:]]*(export[[:space:]]+)?AI_ENGKIT_VERSION[[:space:]]*=/ {
+        prefix=$0
+        sub(/^[[:space:]]*/, "", prefix)
+        if (prefix ~ /^export[[:space:]]+/) prefix="export "
+        else prefix=""
+        key=$0
+        sub(/^[[:space:]]*/, "", key)
+        sub(/^export[[:space:]]+/, "", key)
+        sub(/[[:space:]]*=.*/, "", key)
+        if (key != "AI_ENGKIT_VERSION") { print; next }
+        count++
+        print prefix "AI_ENGKIT_VERSION=latest"
+        next
+      }
+      { print }
+      END { if (count != 1) exit 42 }
+    ' "$file" > "$tmp" || { rm -f "$tmp"; fail "Cannot prepare $file version migration"; }
+    if ! cat "$tmp" > "$file"; then
+        rm -f "$tmp"
+        if [ -f "${1:-}/$ENV_FILE" ] && cat "${1}/$ENV_FILE" > "$file"; then
+            fail "Cannot write $file version migration; restored the original from $1"
+        fi
+        fail "Cannot write $file version migration or restore its backup; restore ${1:-backup}/$ENV_FILE before continuing"
+    fi
+    rm -f "$tmp"
+    ok "Migrated AI_ENGKIT_VERSION=v2 to latest in $file"
+}
+
 merge_env() {
     header "6. Merging $ENV_FILE Settings"
     if [ ! -f "$ENV_FILE" ]; then
@@ -699,6 +773,7 @@ main() {
     check_system
     check_docker
     guard_line
+    preflight_version_migration
     if [ "$OVERLAY_ACTIVE" = "1" ]; then
         info "Domain overlay configured: ${OVERLAY_REF}"
         overlay_resolve_host_path
@@ -707,11 +782,13 @@ main() {
     backup_dir=$(backup_files | tail -1)
     if [ "$OVERLAY_ACTIVE" = "1" ]; then
         overlay_download_staging
+        apply_version_migration "$backup_dir"
         merge_env
         overlay_switch_base
         apply
     else
         update_compose
+        apply_version_migration "$backup_dir"
         merge_env
         apply
     fi

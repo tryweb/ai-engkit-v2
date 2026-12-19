@@ -1,15 +1,14 @@
 import { expect, test } from "bun:test";
-import { buildManifestCommandForTag, buildVersionCategories, LITERAL_LATEST_REF, LITERAL_V2_REF, LITERAL_V2_DEV_REF, isDevVersion, isRollingV2Dev, resolveUpdateStableTag } from "./versions";
+import { buildManifestCommandForTag, buildVersionCategories, clearUpdateCheckCache, getUpdateCheck, LITERAL_LATEST_REF, LITERAL_V2_DEV_REF, isDevVersion, isRollingV2Dev, isRollingLatest, resolveUpdateStableTag, type UpdateCheckDeps } from "./versions";
 
 test("update checks inspect the V2 image", () => {
   expect(LITERAL_LATEST_REF).toBe("ghcr.io/tryweb/ai-engkit-v2:latest");
   expect(buildManifestCommandForTag("latest")).toContain("manifest inspect ghcr.io/tryweb/ai-engkit-v2:latest");
-  expect(buildManifestCommandForTag("v2")).toContain("manifest inspect ghcr.io/tryweb/ai-engkit-v2:v2");
   expect(buildManifestCommandForTag("v2-dev")).toContain("manifest inspect ghcr.io/tryweb/ai-engkit-v2:v2-dev");
 });
 
 test("stable tag constants for v2 line", () => {
-  expect(LITERAL_V2_REF).toBe("ghcr.io/tryweb/ai-engkit-v2:v2");
+  expect(LITERAL_LATEST_REF).toBe("ghcr.io/tryweb/ai-engkit-v2:latest");
   expect(LITERAL_V2_DEV_REF).toBe("ghcr.io/tryweb/ai-engkit-v2:v2-dev");
 });
 
@@ -27,11 +26,41 @@ test("isRollingV2Dev identifies rolling channel", () => {
   expect(isRollingV2Dev("dev", null)).toBe(false);
 });
 
-test("resolveUpdateStableTag picks v2-dev when rolling, otherwise v2", () => {
+test("latest is rolling while explicit versions remain pinned", () => {
+  expect(isRollingLatest("latest")).toBe(true);
+  expect(isRollingLatest("v2-dev")).toBe(false);
+  expect(isRollingLatest("v2.0.0")).toBe(false);
+  expect(isRollingLatest(null)).toBe(false);
+});
+
+test.each([
+  ["configured latest", "latest", "latest", "update-available"],
+  ["configured v2-dev", "v2-dev", "v2-dev", "update-available"],
+  ["release pin", "v2.0.0", null, "pinned"],
+  ["unset", undefined, "latest", "update-available"],
+] as const)("getUpdateCheck handles %s", async (_label, configured, expectedTag, expectedStatus) => {
+  clearUpdateCheckCache();
+  const remoteTags: string[] = [];
+  const deps: UpdateCheckDeps = {
+    readEnv: () => configured === undefined ? {} : { AI_ENGKIT_VERSION: configured },
+    readVersion: async () => "v2.0.0",
+    getRemoteDigest: async (tag) => { remoteTags.push(tag); return "sha256:remote"; },
+    getLocalDigest: async () => "sha256:local",
+    now: () => 1,
+  };
+
+  const result = await getUpdateCheck(deps);
+  expect(result.status).toBe(expectedStatus);
+  expect(result.update_available).toBe(expectedStatus === "update-available");
+  expect(remoteTags).toEqual(expectedTag === null ? [] : [expectedTag]);
+  if (expectedTag !== null) expect(result.latest).toBe(expectedTag);
+});
+
+test("resolveUpdateStableTag picks v2-dev when rolling, otherwise latest", () => {
   expect(resolveUpdateStableTag("v2-dev", null)).toBe("v2-dev");
   expect(resolveUpdateStableTag("v2.0.0", "v2-dev")).toBe("v2-dev");
-  expect(resolveUpdateStableTag("v1.0.0", null)).toBe("v2");
-  expect(resolveUpdateStableTag("v2.0.0", null)).toBe("v2");
+  expect(resolveUpdateStableTag("v1.0.0", null)).toBe("latest");
+  expect(resolveUpdateStableTag("v2.0.0", null)).toBe("latest");
 });
 
 test("omits the removed oh-my-openagent row and reports baked extensions", () => {

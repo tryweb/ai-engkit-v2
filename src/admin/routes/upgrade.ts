@@ -40,7 +40,7 @@ const REAL_DEPS: UpgradeRoutesDeps = {
   readEnvFile,
   writeEnvFile,
   deleteEnvVar,
-  discoverVersions: () => discoverGhcrVersions({ stableTag: "v2" }),
+  discoverVersions: () => discoverGhcrVersions({ stableTag: "latest" }),
 };
 
 function isDevBuild(version: string): boolean {
@@ -78,7 +78,7 @@ function resolveConfiguredVersion(env: Record<string, string>): string | null {
   const raw = env["AI_ENGKIT_VERSION"];
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
-  return trimmed.length > 0 ? trimmed : null;
+  return trimmed.length > 0 && trimmed !== "latest" ? trimmed : null;
 }
 
 export function createUpgradeRoutes(options: Partial<UpgradeRoutesDeps> = {}): Hono {
@@ -149,7 +149,7 @@ export function createUpgradeRoutes(options: Partial<UpgradeRoutesDeps> = {}): H
 
     const version = deps.readVersion();
     if (isDevBuild(version)) {
-    return c.json({ error: "Dev build detected. Upgrade is only available for production releases (ghcr.io/tryweb/ai-engkit-v2:v2)." }, 400);
+      return c.json({ error: "Dev build detected. Upgrade is only available for production releases (ghcr.io/tryweb/ai-engkit-v2:latest)." }, 400);
     }
 
     let body: unknown;

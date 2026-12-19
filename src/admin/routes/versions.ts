@@ -59,7 +59,6 @@ export function clearUpdateCheckCache(): void {
 
 export const REGISTRY_IMAGE = "ghcr.io/tryweb/ai-engkit-v2";
 export const LITERAL_LATEST_REF = `${REGISTRY_IMAGE}:latest`;
-export const LITERAL_V2_REF = `${REGISTRY_IMAGE}:v2`;
 export const LITERAL_V2_DEV_REF = `${REGISTRY_IMAGE}:v2-dev`;
 
 export function buildLatestManifestCommand(): string {
@@ -78,16 +77,20 @@ export function isRollingV2Dev(current: string, configured: string | null): bool
   return current === "v2-dev" || configured === "v2-dev";
 }
 
+export function isRollingLatest(configured: string | null): boolean {
+  return configured === "latest";
+}
+
 export function resolveStableTagFromEnv(): string {
   const configured = readEnvFile().AI_ENGKIT_VERSION?.trim() ?? null;
   // If AI_ENGKIT_VERSION is v2-dev, that opts into rolling channel regardless of line.
   if (configured === "v2-dev") return "v2-dev";
-  return "v2";
+  return "latest";
 }
 
 export function resolveUpdateStableTag(current: string, configured: string | null): string {
   if (isRollingV2Dev(current, configured)) return "v2-dev";
-  return "v2";
+  return "latest";
 }
 
 async function getRemoteDigest(tag?: string): Promise<string | null> {
@@ -110,8 +113,24 @@ async function getLocalDigest(): Promise<string | null> {
   return result.stdout.trim();
 }
 
-export async function getUpdateCheck(): Promise<UpdateCheckResult> {
-  const now = Date.now();
+export interface UpdateCheckDeps {
+  readonly readEnv: typeof readEnvFile;
+  readonly readVersion: () => Promise<string>;
+  readonly getRemoteDigest: (tag: string) => Promise<string | null>;
+  readonly getLocalDigest: () => Promise<string | null>;
+  readonly now: () => number;
+}
+
+const UPDATE_CHECK_DEPS: UpdateCheckDeps = {
+  readEnv: readEnvFile,
+  readVersion: getAiEngkitVersion,
+  getRemoteDigest,
+  getLocalDigest,
+  now: Date.now,
+};
+
+export async function getUpdateCheck(deps: UpdateCheckDeps = UPDATE_CHECK_DEPS): Promise<UpdateCheckResult> {
+  const now = deps.now();
   if (cachedCheck && now < cachedCheck.expiresAt) {
     return cachedCheck.result;
   }
@@ -119,9 +138,9 @@ export async function getUpdateCheck(): Promise<UpdateCheckResult> {
 
   inFlightCheck = (async () => {
     try {
-      const configuredRaw = readEnvFile().AI_ENGKIT_VERSION?.trim();
+      const configuredRaw = deps.readEnv().AI_ENGKIT_VERSION?.trim();
       const configured = configuredRaw && configuredRaw.length > 0 ? configuredRaw : null;
-      const current = await getAiEngkitVersion();
+      const current = await deps.readVersion();
 
       // Dev builds (local VERSION = dev or v2dev) should not compare against GHCR releases
       if (isDevVersion(current)) {
@@ -130,8 +149,8 @@ export async function getUpdateCheck(): Promise<UpdateCheckResult> {
         return result;
       }
 
-      // v2-dev is a rolling channel, not a pinned release — remain eligible for update checks even when configured
-      const isRolling = isRollingV2Dev(current, configured);
+      // Explicit stable and development channels remain eligible for update checks.
+      const isRolling = isRollingV2Dev(current, configured) || isRollingLatest(configured);
       if (configured && !isRolling) {
         const result: UpdateCheckResult = {
           current,
@@ -147,8 +166,8 @@ export async function getUpdateCheck(): Promise<UpdateCheckResult> {
 
       const stableTag = resolveUpdateStableTag(current, configured);
       const [remoteDigest, localDigest] = await Promise.all([
-        getRemoteDigest(stableTag),
-        getLocalDigest(),
+        deps.getRemoteDigest(stableTag),
+        deps.getLocalDigest(),
       ]);
       if (!remoteDigest || !localDigest) {
         return { current, latest: "", update_available: false, status: "up-to-date", configured, message: "Up to date" };

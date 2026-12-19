@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
+# The upgrade rejects shell overrides; keep the fixture independent of the
+# developer's environment.
+unset AI_ENGKIT_VERSION
+
 # ============================================================
 # V2 overlay-aware upgrade integration test (host path)
 # Usage: ./test/test-overlay-v2-upgrade.sh
