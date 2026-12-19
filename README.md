@@ -24,28 +24,34 @@ This repository (`tryweb/ai-engkit-v2`) is the independent V2 project on `main`:
 
 Before installing, have:
 
-- Docker Engine with Docker Compose V2
+- Linux x86-64 host with Bash, curl, Docker Engine and the Docker Compose plugin
 - At least 2 CPU cores, 2 GB RAM (4 GB recommended), and 30 GB free disk space (5 GB minimum for upgrades)
-- An AVX2-capable CPU, required by the OpenCode runtime
+- CPU with AVX and AVX2: the current AI-EngKit installer and upgrader enforce both. This is an AI-EngKit compatibility check, not a claim that current upstream OpenCode universally requires AVX2; non-AVX2 hosts have not been validated with the complete bundled image.
 
 > **Security warning:** AI-EngKit mounts the Docker socket so agents and the Admin Dashboard can manage sibling containers. This is a high-trust capability, not a security sandbox. Keep the dashboard and services on a trusted network, change all passwords, and read [SECURITY.md](./SECURITY.md) before exposing anything beyond localhost.
 
 ## Quick start
 
-Install the V2 production stack from this branch (a directory separate from any V1 install):
+On the Docker host, choose an installation directory separate from any V1 install. The installer writes its files in the **current directory**:
 
 ```bash
+mkdir -p /opt/ai-engkit
+cd /opt/ai-engkit
 curl -fsSL https://raw.githubusercontent.com/tryweb/ai-engkit-v2/main/install-v2.sh | bash
 ```
 
-The installer checks system requirements, asks for the OpenChamber and Admin passwords when they are not already set, downloads the Compose file, env example, `upgrade-v2.sh`, and host `Makefile`, creates the persistent volumes, and starts the services.
+On Alpine Linux, install missing prerequisites first with `apk add bash curl`; `make` enables the maintenance shortcuts below, and `jq` is needed for overlay upgrades. The installer checks system requirements, downloads the Compose file, env example, `upgrade-v2.sh`, and host `Makefile`, creates persistent volumes, and starts the services.
+
+**Set all three passwords:** the example already sets `OPENCHAMBER_UI_PASSWORD=chamber` and `OPENCODE_SERVER_PASSWORD=devonly`, so a fresh install does **not** prompt for those values. It prompts for `ADMIN_PASSWORD` if unset. Before exposing the services, change the example passwords in `.env.v2` and run `make up` (or `docker compose --env-file .env.v2 -f docker-compose.v2.yml up -d --force-recreate`). The prompt reads from `/dev/tty`, so an interactive terminal is required when a password is missing.
 
 After installation:
 
 - OpenChamber: [http://localhost:8002](http://localhost:8002)
 - Admin Dashboard: [http://localhost:8082](http://localhost:8082)
 
-The installer-generated `.env.v2` is the source of truth for your ports and credentials (note the leading dot — use `ls -la` to see it). Do not use the example passwords in a network-accessible deployment; `OPENCHAMBER_UI_PASSWORD` is `chamber` and `OPENCODE_SERVER_PASSWORD` is `devonly` in the example configuration, and both should be replaced. `ADMIN_PASSWORD` must also be set to a deployment-specific value.
+For a remote host, replace `localhost` with the host's IP address. The installer reports success when containers are running, which can precede service readiness; allow extra time for first-start package installation and check container health before connecting.
+
+The installer-generated `.env.v2` is the source of truth for your ports and credentials (note the leading dot — use `ls -la` to see it).
 
 Port map across lines (V2 coexists on one host with V1):
 
@@ -151,7 +157,7 @@ Copy `.env.v2.example` to `.env.v2` when configuring a checkout manually. The in
 | `ADMIN_V2_PORT` | `8082` | Host port for the Admin Dashboard |
 | `AI_ENGKIT_VERSION` | unset (`v2`) | Optional image/release tag to pin |
 | `OPENCODE_SERVER_PASSWORD` | `devonly` in example | OpenCode API password; replace it |
-| `OPENCHAMBER_UI_PASSWORD` | `chamber` in example | OpenChamber password; installer prompts for it |
+| `OPENCHAMBER_UI_PASSWORD` | `chamber` in example | OpenChamber password; replace the example value |
 | `OPENCHAMBER_HOST` | `0.0.0.0` | Bind address for OpenChamber |
 | `ADMIN_PASSWORD` | **required** | Admin Dashboard password; installer prompts for it |
 | `OPENCODE_PROVIDER` | unset | Custom provider JSON injected into `opencode.json` |
