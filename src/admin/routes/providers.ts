@@ -74,6 +74,21 @@ async function triggerAgentModelReconciliation(providerID: string): Promise<void
   }
 }
 
+/**
+ * True when keyId is a file-registry key that is not in the V2 credential
+ * store (surfaced by collectProvidersMetaV2 as a not-connected row).
+ * Such rows must be served by file-registry operations, not credential API.
+ */
+async function isFileOnlyKey(name: string, keyId: string): Promise<boolean> {
+  try {
+    const meta = await collectProvidersMetaV2();
+    const provider = meta.providers.find((p) => p.name === name);
+    return provider?.registry.keys.some((k) => k.id === keyId && k.connected === false) ?? false;
+  } catch {
+    return false;
+  }
+}
+
 async function restoreProviderAuth(name: string, previousAuthKey: string | null): Promise<string[]> {
   const failures: string[] = [];
   try {
@@ -440,6 +455,11 @@ providers.put("/api/providers/:name/keys/:keyId", async (c) => {
   if (note === null) return c.json({ error: "Note must be a string" }, 400);
   const v2 = await isOpenCodeV2Cached();
   if (v2) {
+    if (await isFileOnlyKey(name, keyId)) {
+      return updateProviderKeyNote(name, keyId, note)
+        ? c.json({ ok: true })
+        : c.json({ error: "Key not found" }, 404);
+    }
     try {
       await v2Update(keyId, note);
       return c.json({ ok: true });
@@ -465,6 +485,11 @@ providers.delete("/api/providers/:name/keys/:keyId", async (c) => {
   const { name, keyId } = c.req.param();
   const v2 = await isOpenCodeV2Cached();
   if (v2) {
+    if (await isFileOnlyKey(name, keyId)) {
+      return deleteProviderKey(name, keyId)
+        ? c.json({ ok: true })
+        : c.json({ error: "Key not found" }, 404);
+    }
     try {
       await v2Remove(keyId);
       await triggerAgentModelReconciliation(name);
@@ -549,6 +574,63 @@ providers.put("/api/providers/:name/keys/:keyId/active", async (c) => {
 
   await triggerAgentModelReconciliation(name);
   return c.json({ ok: true, activationStatus: "restart_required" });
+});
+
+/**
+ * Connect a file-registry key that never made it into the V2 credential
+ * store (e.g. a failed V1->V2 migration connect). The secret value comes
+ * from provider-keys.json server-side; on success the file entry is pruned
+ * (the store is now the source of truth, mirroring migration behavior) and
+ * the previously active credential is re-activated, because connect.key
+ * auto-activates the newly connected credential.
+ */
+providers.post("/api/providers/:name/keys/:keyId/connect", async (c) => {
+  const { name, keyId } = c.req.param();
+  const v2 = await isOpenCodeV2Cached();
+  if (!v2) {
+    return c.json({ error: "Connect-from-file is only available on V2 stacks" }, 409);
+  }
+  const fileKey = readProviderKeys().providers[name]?.keys.find((k) => k.id === keyId);
+  if (!fileKey) return c.json({ error: "Key not found" }, 404);
+  if (!fileKey.value) return c.json({ error: "Stored key has no value" }, 400);
+
+  let previousActiveId: string | null = null;
+  let alreadyConnected = false;
+  try {
+    const meta = await collectProvidersMetaV2();
+    const provider = meta.providers.find((p) => p.name === name);
+    previousActiveId = provider?.registry.activeKeyId ?? null;
+    // A file key whose value already lives in the store is deduped out of
+    // the not-connected rows; connecting again would duplicate it, so just
+    // prune the stale file entry.
+    alreadyConnected =
+      !!provider && !provider.registry.keys.some((k) => k.id === keyId && k.connected === false);
+  } catch {
+    previousActiveId = null;
+    alreadyConnected = false;
+  }
+  if (alreadyConnected) {
+    deleteProviderKey(name, keyId);
+    return c.json({ ok: true, alreadyConnected: true });
+  }
+
+  try {
+    await v2ConnectKey(name, fileKey.value, { label: fileKey.note || undefined });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+  }
+
+  let warning: string | undefined;
+  if (previousActiveId) {
+    try {
+      await v2Activate(previousActiveId);
+    } catch {
+      warning = "Connected, but failed to restore the previously active key";
+    }
+  }
+  deleteProviderKey(name, keyId);
+  await triggerAgentModelReconciliation(name);
+  return c.json({ ok: true, ...(warning ? { warning } : {}) });
 });
 
 providers.get("/api/providers/:name/keys/import-candidate", async (c) => {

@@ -131,7 +131,20 @@ be kept in sync. The Admin UI upgrade applies the same adaptation in
 `src/admin/lib/upgrade.ts` (`adaptFetchedComposeForExistingFile`, keyed on
 the live compose file's bind sources, no view/route changes), because
 otherwise a UI upgrade in a dual directory would write standard-name binds
-back into the `.v2` host file.
+back into the `.v2` host file. Credential migration also relabels
+auth-imported credentials to their registry note (`credential.update`):
+the imported active credential otherwise keeps the generic "API key"
+label and users cannot tell which registry key is active. And a connect
+that fails during migration is not the end of the story — the key stays
+in `provider-keys.json`, and the V2 Providers page surfaces such
+file-only keys as "Not connected" rows with a Connect retry (which
+restores the previously active credential and prunes the file entry),
+instead of hiding them behind the store-only view. Seen live on
+`ai-engkit-63` (2026-12-19): notes 3/5 failed their first connect
+(transient; both keys validate HTTP 200 afterwards), the active note-4
+credential showed only as "API key (VJJ7)" (credential-id suffix, not
+key suffix), and Center's union view (registry file + store) disagreed
+with the store-only Admin/OpenChamber views (6 vs 4 keys).
 
 ## Related Files
 

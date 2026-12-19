@@ -80,3 +80,58 @@ describe("collectProvidersMetaV2 active key", () => {
     expect(meta.providers.find((p) => p.name === "opencode-go")?.registry.activeKeyId).toBe("cred_aaa");
   });
 });
+
+describe("collectProvidersMetaV2 file-registry overlay", () => {
+  beforeEach(() => {
+    __resetExecForTest();
+    __setExecForTest(mockExec(
+      [{ id: "cred_aaa", label: "5." }, { id: "cred_bbb", label: "6." }],
+      "cred_bbb",
+    ));
+  });
+
+  afterEach(() => {
+    __resetExecForTest();
+  });
+
+  const registryWith = (keys: Array<{ id: string; value: string; note: string }>) => ({
+    providers: {
+      "opencode-go": {
+        activeKeyId: null,
+        keys: keys.map((k) => ({ ...k, createdAt: "2026-01-01T00:00:00Z" })),
+      },
+    },
+  });
+
+  test("appends file-only keys as not-connected and dedupes store values", async () => {
+    const meta = await collectProvidersMetaV2({
+      readRegistryKeys: () => registryWith([
+        { id: "k-dup", value: "oc_sk_SECRET", note: "already in store" },
+        { id: "k-file", value: "sk-fileonly", note: "3. file only" },
+      ]),
+      readStoreValues: async () => new Map([["opencode-go", ["oc_sk_SECRET"]]]),
+    });
+    const go = meta.providers.find((p) => p.name === "opencode-go")!;
+    expect(go.registry.keyCount).toBe(3);
+    expect(go.registry.activeKeyId).toBe("cred_bbb");
+    const fileRow = go.registry.keys.find((k) => k.id === "k-file")!;
+    expect(fileRow.connected).toBe(false);
+    expect(fileRow.active).toBe(false);
+    expect(fileRow.note).toBe("3. file only");
+    expect(fileRow.masked).not.toContain("sk-fileonly");
+    expect(go.registry.keys.some((k) => k.id === "k-dup")).toBe(false);
+    expect(go.registry.keys.find((k) => k.id === "cred_aaa")?.connected).toBeUndefined();
+  });
+
+  test("skips the union when store values cannot be read (fail closed)", async () => {
+    const meta = await collectProvidersMetaV2({
+      readRegistryKeys: () => registryWith([
+        { id: "k-file", value: "sk-fileonly", note: "3. file only" },
+      ]),
+      readStoreValues: async () => { throw new Error("store unreachable"); },
+    });
+    const go = meta.providers.find((p) => p.name === "opencode-go")!;
+    expect(go.registry.keyCount).toBe(2);
+    expect(go.registry.keys.some((k) => k.id === "k-file")).toBe(false);
+  });
+});

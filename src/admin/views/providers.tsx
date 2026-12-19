@@ -6,6 +6,8 @@ interface RegistryKeyView {
   masked: string;
   note: string;
   active: boolean;
+  /** False for V2 file-registry keys not yet in the credential store. */
+  connected?: boolean;
 }
 
 interface ProviderMetaView {
@@ -276,24 +278,35 @@ export function ProvidersPage({
                 )}
                 {p.registry.keys.map((k) => (
                   <div key={k.id} class="key-row" data-key-id={k.id} data-active={k.active ? "true" : "false"}>
-                    <input
-                      type="radio"
-                      class="key-row__select"
-                      name={`active-${p.name}`}
-                      checked={k.active}
-                      onclick={`selectActiveKey('${p.name}', '${k.id}')`}
-                      aria-label={`Select ${k.masked} as the active key`}
-                    />
+                    {k.connected === false ? (
+                      <input
+                        type="radio"
+                        class="key-row__select"
+                        name={`active-${p.name}`}
+                        disabled
+                        aria-label={`${k.masked} is not connected yet`}
+                      />
+                    ) : (
+                      <input
+                        type="radio"
+                        class="key-row__select"
+                        name={`active-${p.name}`}
+                        checked={k.active}
+                        onclick={`selectActiveKey('${p.name}', '${k.id}')`}
+                        aria-label={`Select ${k.masked} as the active key`}
+                      />
+                    )}
                     <span class="masked-value key-row__value" title={k.masked}>
                       <span class="masked">{k.masked}</span>
                       <span class="revealed"></span>
                     </span>
-                    {p.name === "opencode-go" && (
+                    {p.name === "opencode-go" && k.connected !== false && (
                       <span class="go-usage go-usage--muted" data-go-usage={k.id}>
                         <span class="go-usage__dot" aria-hidden="true"></span>
                         <span class="go-usage__text">Monthly …</span>
                       </span>
                     )}
+                    {k.connected === false && <span class="badge badge-warning">Not connected</span>}
                     {k.active && <span class="badge badge-success">Selected in registry</span>}
                     <input
                       type="text"
@@ -307,6 +320,11 @@ export function ProvidersPage({
                         Save
                       </button>
                       {!v2Mode && <button type="button" class="btn-outline" onclick={`toggleKeyValue('${p.name}', '${k.id}', this)`}>Show</button>}
+                      {k.connected === false && (
+                        <button type="button" class="btn-outline" onclick={`connectFileKey('${p.name}', '${k.id}', this)`}>
+                          Connect
+                        </button>
+                      )}
                       <button type="button" class="btn-outline" onclick={`deleteKey('${p.name}', '${k.id}')`}>Delete</button>
                     </span>
                   </div>

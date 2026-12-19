@@ -1,7 +1,13 @@
 import { readEnvFile } from "./env";
 import { PROVIDER_ENV_KEY, parseProviders, type ProvidersMap } from "./providers";
+import { readProviderKeys, maskKey, type ProviderKeysFile } from "./provider-keys";
 import type { ProviderMeta } from "./provider-meta";
-import { listIntegrations, listV2ProvidersRaw, listCredentialActives } from "./opencode-v2";
+import {
+  listIntegrations,
+  listV2ProvidersRaw,
+  listCredentialActives,
+  listCredentialKeyValues,
+} from "./opencode-v2";
 
 /**
  * OAuth methods that require a localhost-callback browser flow. The authorize
@@ -24,10 +30,27 @@ function isBrokenBrowserOAuthMethod(integrationID: string, methodID: string): bo
 /**
  * V2 provider metadata — credentials live in the Integrations API
  * (plus `providers` in opencode.json / `provider.list` runtime truth),
- * not in OPENCODE_PROVIDER / provider-keys.json.
+ * not in OPENCODE_PROVIDER / provider-keys.json. File-registry keys that
+ * never made it into the store (failed migration connects) are appended
+ * as not-connected rows so they stay visible and reconnectable; see the
+ * overlay note in the body.
  * Shared by /providers page and the Dashboard summary so both agree.
  */
-export async function collectProvidersMetaV2(): Promise<{
+export interface ProvidersMetaV2Deps {
+  /** Registry file contents (default: readProviderKeys). */
+  readonly readRegistryKeys?: () => ProviderKeysFile;
+  /**
+   * Credential-store key values per integration (default:
+   * listCredentialKeyValues). Used only to dedupe file keys against the
+   * store; when it fails the union is skipped (fail closed) so file keys
+   * are never duplicated against store rows they cannot be matched to.
+   */
+  readonly readStoreValues?: () => Promise<Map<string, string[]>>;
+}
+
+export async function collectProvidersMetaV2(
+  deps: ProvidersMetaV2Deps = {},
+): Promise<{
   invalid: boolean;
   error: string | null;
   providers: ProviderMeta[];
@@ -46,6 +69,26 @@ export async function collectProvidersMetaV2(): Promise<{
     activeIds = await listCredentialActives();
   } catch {
     activeIds = new Set();
+  }
+  // File-registry overlay: keys that exist only in provider-keys.json (a
+  // failed V1->V2 migration connect leaves them there deliberately for
+  // retry) are invisible in the store-only view below, so users cannot
+  // tell they exist or reconnect them. Append them as not-connected rows,
+  // deduped against store values by secret value. Fail closed: when the
+  // store values cannot be read, skip the union entirely rather than
+  // risk duplicating rows that cannot be matched to store credentials.
+  const readStoreValues = deps.readStoreValues ?? listCredentialKeyValues;
+  let storeValues: Map<string, string[]> | null = null;
+  try {
+    storeValues = await readStoreValues();
+  } catch {
+    storeValues = null;
+  }
+  let registryFile: ProviderKeysFile = { providers: {} };
+  try {
+    registryFile = (deps.readRegistryKeys ?? readProviderKeys)();
+  } catch {
+    registryFile = { providers: {} };
   }
   // V2 custom providers are stored in plural `providers` in opencode.json, not OPENCODE_PROVIDER.
   // Fetch via provider.list for runtime truth, plus fallback to env for legacy.
@@ -96,6 +139,26 @@ export async function collectProvidersMetaV2(): Promise<{
       (typeof customEnv?.name === "string" && customEnv.name.length > 0
         ? customEnv.name
         : integration.name)) as string;
+    const registryKeys: ProviderMeta["registry"]["keys"] = keyCreds.map((k) => ({
+      id: k.id,
+      masked: k.label ? `${k.label} (${k.id.slice(-4)})` : `cred-${k.id.slice(-4)}`,
+      note: k.label,
+      active: k.id === activeKeyId,
+    }));
+    if (storeValues) {
+      const storeVals = new Set(storeValues.get(integration.id) ?? []);
+      for (const fk of registryFile.providers[integration.id]?.keys ?? []) {
+        if (fk.value && !storeVals.has(fk.value)) {
+          registryKeys.push({
+            id: fk.id,
+            masked: maskKey(fk.value),
+            note: fk.note ?? "",
+            active: false,
+            connected: false,
+          });
+        }
+      }
+    }
     return {
       name: integration.id,
       label,
@@ -109,14 +172,9 @@ export async function collectProvidersMetaV2(): Promise<{
       oauthMethods,
       virtual: false,
       registry: {
-        keyCount: keyCreds.length,
+        keyCount: registryKeys.length,
         activeKeyId,
-        keys: keyCreds.map((k) => ({
-          id: k.id,
-          masked: k.label ? `${k.label} (${k.id.slice(-4)})` : `cred-${k.id.slice(-4)}`,
-          note: k.label,
-          active: k.id === activeKeyId,
-        })),
+        keys: registryKeys,
       },
     };
   });
