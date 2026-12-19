@@ -1,10 +1,16 @@
 ## [Unreleased]
 
+
+## [2.2.1] - 2026-12-19
+
 ### Added
 - Convert legacy old-repository V2 installs in place during host upgrades: `upgrade-v2.sh` detects `docker-compose.v2.yml` + `.env.v2` installs running `ghcr.io/tryweb/ai-engkit`, backs them up, renames them to `docker-compose.yml` + `.env`, migrates any `AI_ENGKIT_VERSION` pin to `latest` (new-repository explicit pins remain preserved), and restores the old filenames on rollback from a legacy backup. Verified on a live Alpine host previously running `v2.1.1` (see `docs/knowledge/patterns/cross-repo-v2-migration-evidence.md`).
 
 ### Changed
 - Standard Compose naming for fresh installs: `docker-compose.v2.yml` → `docker-compose.yml`, `.env.v2.example` → `.env.example`, production `.env.v2` → `.env`, and dev `docker-compose.v2.dev.yml` → `docker-compose.dev.yml` with its own `.env.dev` env source (always `--env-file .env.dev`, so dev never reads production settings). Admin env resolution is unified on `/opt/ai-engkit/.env`; production/dev projects (`v2`/`v2dev`), containers, ports, and volumes are unchanged. Existing old-layout installs are not converted by this change itself; `upgrade-v2.sh` converts legacy old-repository installs as described above.
+
+### Fixed
+- Admin UI upgrade now fetches the standard `docker-compose.yml` asset name. The v2.2.0 image still requested the renamed-away `docker-compose.v2.yml`, which no longer exists upstream, so the UI upgrade failed at the staging step (and rolled back) on every install.
 
 
 ## [2.2.0] - 2026-12-19
