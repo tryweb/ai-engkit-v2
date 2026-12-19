@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+
+## [2.2.3] - 2026-12-19
+
 ### Added
 - Dual-layout support in `upgrade-v2.sh` for directories switched from V1 by `upgrade.sh --to-v2` (which now targets this repository): when the V1 standard pair (`docker-compose.yml` + `.env`, old image, no `v2` project name) coexists with the V2 `.v2` pair, the `.v2` pair is upgraded in place under its existing names with upstream bases bind-transformed to the `.v2` sources, the V1 pair is left untouched, and rollback from a dual-layout backup restores the `.v2` pair without deleting the V1 files. Other standard+legacy combinations still refuse before changing anything. Old-image detection in a dual directory only considers the V2 pair and the staged base, so V1's image never triggers a pin migration.
 - Documented the cross-repository bootstrap in the README: pre-split installs must fetch `upgrade-v2.sh` from this repository once (the on-host old script and the old Admin image cannot cross repositories by themselves); afterwards the host script and the Admin UI track this repository.
@@ -2933,7 +2936,8 @@
 
 ## Format
 
-[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.2...HEAD
+[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.3...HEAD
+[2.2.3]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.2...v2.2.3
 [2.2.2]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.1...v2.2.2
 [2.2.1]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/tryweb/ai-engkit-v2/compare/v2.1.7...v2.2.0
