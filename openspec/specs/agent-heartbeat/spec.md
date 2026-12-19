@@ -23,8 +23,8 @@ Each heartbeat SHALL carry a status report with the fields `container_status`, `
 
 #### Scenario: Status fields are populated
 - **WHEN** a heartbeat is sent
-- **THEN** the payload contains `container_status` (`running` or `stopped`) and `uptime_seconds` for the ai-dev container (`ai-engkit`)
-- **AND** `containers` maps each container of the AI-EngKit instance — `ai-dev` (development container, `ai-engkit`/`ai-engkit-dev`) and `ai-admin` (admin container, `ai-engkit-admin`/`ai-engkit-admin-dev`, where the agent itself runs) — to its `status` (`running` or `stopped`), `uptime_seconds` (`null` when unavailable), and `version` (from `/opt/ai-engkit/VERSION` in that container)
+- **THEN** the payload contains `container_status` (`running` or `stopped`) and `uptime_seconds` for the ai-dev container (`ai-engkit-v2` in production)
+- **AND** `containers` maps each container of the AI-EngKit instance — `ai-dev` (`ai-engkit-v2` in production; `ai-engkit-v2dev` in development) and `ai-admin` (`ai-engkit-admin-v2` in production; `ai-engkit-admin-v2dev` in development, where the agent itself runs) — to its `status` (`running` or `stopped`), `uptime_seconds` (`null` when unavailable), and `version` (from `/opt/ai-engkit/VERSION` in that container)
 - **AND** `versions` maps component names (AI-EngKit, OpenCode, OpenChamber, Docker) to their versions
 - **AND** `gh_auth` and `glab_auth` are `authenticated` or `not authenticated`
 - **AND** `admin_version` is the version from `/opt/ai-engkit/VERSION`

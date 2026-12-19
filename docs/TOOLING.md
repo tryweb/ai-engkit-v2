@@ -34,7 +34,7 @@ Related files:
 
 ## Authority and Routing
 
-CodeGraph is authoritative for indexed source, symbols, dependencies, and source/flow tracing. For correctness-sensitive source work, use native anchored reads and edits, direct LSP diagnostics, direct tests/builds, and direct git commands. These native surfaces are the authority for claims about diagnostics, tests, git, and writes.
+CodeGraph is authoritative for indexed source, symbols, dependencies, and source/flow tracing. For correctness-sensitive source work, use native anchored reads and edits, project check commands, direct tests/builds, and direct git commands. V2 has no LSP runtime; use the applicable compiler, typecheck, or lint commands for diagnostics. These native surfaces are the authority for claims about diagnostics, tests, git, and writes.
 
 lean-ctx remains available for memory and knowledge persistence (`ctx_knowledge`, `ctx_session`) and for non-authoritative exploration (`ctx_read`, `ctx_shell`). Raw hatches such as `LEAN_CTX_RAW=1` and `LEAN_CTX_DISABLED=1` are not guaranteed under daemon or configuration drift and do not establish correctness. MCP registration, permission inheritance, path jail, and memory/knowledge persistence remain unchanged.
 

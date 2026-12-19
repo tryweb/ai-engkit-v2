@@ -72,9 +72,9 @@ You can usually open a pull request directly for:
 ### Clone and prepare
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/ai-engkit.git
-cd ai-engkit
-git remote add upstream https://github.com/tryweb/ai-engkit.git
+git clone https://github.com/YOUR_USERNAME/ai-engkit-v2.git
+cd ai-engkit-v2
+git remote add upstream https://github.com/tryweb/ai-engkit-v2.git
 git checkout -b feature/your-change
 ```
 
@@ -202,9 +202,9 @@ bun run --cwd src/admin typecheck
 ```
 
 Use file isolation: module mocks and environment overrides must not leak between
-test files. Legacy V1 fixtures explicitly set `OMO_ENABLED=1`; V2 fixtures set
-`OMO_ENABLED=0`. Do not force the entire suite into V1 mode to hide failures.
-The Admin package's `test` script enables isolation automatically.
+test files. This repository's runtime is V2-only; do not force tests into a
+legacy V1 mode to hide failures. The Admin package's `test` script enables
+isolation automatically.
 
 ### Browser tests
 

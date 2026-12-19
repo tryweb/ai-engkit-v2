@@ -2,9 +2,8 @@
 <!-- lean-ctx-rules -->
 <!-- version: 13 -->
 
-lean-ctx shadow mode: native read/search/shell calls auto-route to ctx_* — no tool-mapping needed.
-File editing → the host's native edit tool (lean-ctx only handles reads).
-Exclusive tools (no native trigger): ctx_search(action=symbol) (exact symbol), ctx_search(action=semantic) (by meaning).
+Automatic native read/search/shell routing is disabled for this repository.
+Use CodeGraph first for indexed source and flow tracing, and lean-ctx ctx_* tools for non-authoritative exploration. Use native anchored reads and edits, direct check commands, tests, and git for correctness-sensitive work; see the repository agent guidance for the complete policy.
 <!-- lean-ctx-compression -->
 OUTPUT STYLE: concise
 - Bullet points over paragraphs

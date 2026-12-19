@@ -1,5 +1,7 @@
 # Docker Digest-Based Update Detection
 
+> **Historical implementation record (V1 / pre-split V2).** The commands and code excerpts document the implementation at capture time, not guaranteed current behavior. Check the [README](../../../README.md) and current version-check implementation before applying them.
+
 ## Context
 
 The admin dashboard (`src/admin/routes/versions.ts`) displays an update badge for the

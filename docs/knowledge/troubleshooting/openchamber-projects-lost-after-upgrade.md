@@ -1,5 +1,7 @@
 # OpenChamber Project Count Drops After Image Upgrade (Registration Reset, Data Intact)
 
+> **Historical V1 incident record.** Host, image tags, volume names, and upgrade behavior below describe the 2026-08 incident; do not reuse as current V2 instructions. See the [README](../../../README.md) and current upgrade/backup implementation.
+
 ## Context
 
 OpenChamber's project **list** is the `projects[]` array in `~/.config/openchamber/settings.json` inside the ai-dev container. On the prod stack (192.168.11.196) that file lives in the named volume `jonathan_openchamber-data`; the actual project **data** lives in workspace directories (`/home/jonathan/workspace` bind-mounted to `/home/devuser/workspace`).

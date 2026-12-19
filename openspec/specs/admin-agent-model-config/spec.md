@@ -141,7 +141,7 @@ The system SHALL allow configuring ordered model chains for live subagents via s
 - **WHEN** the system cannot restore the snapshot or cannot recover managed OpenCode after a rollback-triggering failure
 - **THEN** the system reports `rollback_failed` and does not claim the new configuration is effective
 ### Requirement: Server password prerequisite for verification
-The live-verification and list-resolved-model behaviors SHALL require `OPENCODE_SERVER_PASSWORD` to be set in the mounted `.env` (the password OpenChamber uses to spawn the managed opencode server). When it is absent, the system SHALL expose the configuration read/write of `~/.omo/omo.jsonc` but SHALL NOT claim live verification: the UI SHALL show a prerequisite warning and the write endpoint SHALL refuse to apply-and-restart with an explanatory error.
+The live-verification and list-resolved-model behaviors SHALL require `OPENCODE_SERVER_PASSWORD` to be set in the mounted `.env` (the password OpenChamber uses to spawn the managed opencode server). When it is absent, the system SHALL expose the configuration read/write of `~/.config/opencode/routing.json` but SHALL NOT claim live verification: the UI SHALL show a prerequisite warning and the write endpoint SHALL refuse to apply-and-restart with an explanatory error.
 
 #### Scenario: Password present enables verification
 - **WHEN** `.env` sets `OPENCODE_SERVER_PASSWORD` and the managed opencode server accepts Basic auth with `opencode:<password>`
@@ -152,7 +152,7 @@ The live-verification and list-resolved-model behaviors SHALL require `OPENCODE_
 - **THEN** the UI shows a prerequisite warning, the list endpoint returns no live resolved model, and the write endpoint rejects apply with an error explaining the missing variable
 
 ### Requirement: End-to-end regression test
-The test suite SHALL include an end-to-end test that snapshots `~/.omo/omo.jsonc`, configures librarian to `opencode/nemotron-3.5-lightning-free`, restarts the managed service, verifies the live `/agent` model, and creates a real librarian child session without supplying an explicit model. The test SHALL pass only when a completed assistant message records provider `opencode` and model `nemotron-3.5-lightning-free`. Trap-based cleanup SHALL restore the byte-identical baseline and remove test sessions on every exit path.
+The test suite SHALL include an end-to-end test that snapshots `~/.config/opencode/routing.json`, configures librarian to `opencode/nemotron-3.5-lightning-free`, restarts the managed service, verifies the live `/agent` model, and creates a real librarian child session without supplying an explicit model. The test SHALL pass only when a completed assistant message records provider `opencode` and model `nemotron-3.5-lightning-free`. Trap-based cleanup SHALL restore the byte-identical baseline and remove test sessions on every exit path.
 
 #### Scenario: Test passes through set-confirm-restore
 - **WHEN** the regression test prompts a librarian child session after a successful restart
@@ -160,7 +160,7 @@ The test suite SHALL include an end-to-end test that snapshots `~/.omo/omo.jsonc
 
 #### Scenario: Test skips without password
 - **WHEN** `OPENCODE_SERVER_PASSWORD` is unavailable
-- **THEN** the test is skipped with a warning naming the prerequisite and leaves `~/.omo/omo.jsonc` untouched
+- **THEN** the test is skipped with a warning naming the prerequisite and leaves `~/.config/opencode/routing.json` untouched
 
 #### Scenario: Fallback execution fails verification
 - **WHEN** the child assistant message records `opencode-go/qwen3.7-plus` or any model other than the configured model

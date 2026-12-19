@@ -1,5 +1,7 @@
 # Operations Pipeline Should Be Environment-Agnostic
 
+> **Historical V1 / pre-split V2 design record.** Pipeline descriptions and code paths below reflect the repository layout when recorded; examples are not current operational instructions. See the [README](../../../README.md) and current `src/admin/lib/upgrade.ts` implementation.
+
 ## Context
 
 The ai-admin dashboard has an upgrade pipeline (`src/admin/lib/upgrade.ts`) that

@@ -1,5 +1,7 @@
 # Upgrade Script Pattern for Docker-Compose Projects
 
+> **Historical V1 pattern.** `install.sh` and `upgrade.sh` belong to the separate V1 repository, not this V2-only repository. Do not use this entry as a V2 runbook; see [README](../../../README.md#upgrade-and-rollback) and `upgrade-v2.sh` for current behavior.
+
 ## Context
 
 ai-engkit ships an `install.sh` for first-time setup, but users previously had no upgrade path. Rerunning `install.sh` as an upgrade caused three problems:

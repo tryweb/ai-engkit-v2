@@ -1,5 +1,7 @@
 # Lean-ctx Reliability Evaluation
 
+> **Historical evaluation record.** The fleet, image versions, and measured configuration below are evidence from the evaluation period, not current runtime state or configuration guidance. See the [README](../../../README.md) and current project/runtime configuration.
+
 ## Context
 
 Todo 7.1 required a mutation-free G0 preflight across every running long-lived `ai-engkit` container, followed by one isolated 20-scenario lossless/comparison campaign only if G0 passed.

@@ -28,12 +28,12 @@ For routine operations, use the helper scripts:
 .opencode/scripts/vuln-scan.sh verify      # Verify no open alerts remain
 
 # Mode B — Dockerfile version pin check (no auth required for npm/GitLab; gh auth needed for GitHub)
-.opencode/scripts/check-versions.sh check       # Full table: pinned vs latest
-.opencode/scripts/check-versions.sh check --latest  # Plus latest-tracked npm packages
-.opencode/scripts/check-versions.sh check --apt     # Plus ubuntu:24.04 base image APT updates
-.opencode/scripts/check-versions.sh check --all --snapshot-save  # Full report + save snapshot
-.opencode/scripts/check-versions.sh outdated     # Only outdated pins (exit 1 if any)
-.opencode/scripts/check-versions.sh json         # Machine-readable JSON
+CHECK_V2_LINE=1 .opencode/scripts/check-versions.sh check       # Full table: pinned vs latest
+CHECK_V2_LINE=1 .opencode/scripts/check-versions.sh check --latest  # Plus latest-tracked npm packages
+CHECK_V2_LINE=1 .opencode/scripts/check-versions.sh check --apt     # Plus ubuntu:24.04 base image APT updates
+CHECK_V2_LINE=1 .opencode/scripts/check-versions.sh check --all --snapshot-save  # Full report + save snapshot
+CHECK_V2_LINE=1 .opencode/scripts/check-versions.sh outdated     # Only outdated pins (exit 1 if any)
+CHECK_V2_LINE=1 .opencode/scripts/check-versions.sh json         # Machine-readable JSON
 ```
 
 `vuln-scan.sh` handles: pagination merging, parallel dismissal (xargs -P 8),
@@ -51,7 +51,7 @@ formats for different consumers.
 ### WRONG (broken)
 ```bash
 # --jq processes each page independently → per-page fragments
-gh api repos/tryweb/ai-engkit/code-scanning/alerts --paginate --jq 'length'
+gh api repos/tryweb/ai-engkit-v2/code-scanning/alerts --paginate --jq 'length'
 # → "100\n100\n100..." (per page total, not global total)
 
 # --slurp + --jq → ERROR: not supported together
@@ -60,7 +60,7 @@ gh api ... --paginate --slurp --jq '...'
 
 ### CORRECT (pipe to jq -s for merging)
 ```bash
-gh api repos/tryweb/ai-engkit/code-scanning/alerts --paginate \
+gh api repos/tryweb/ai-engkit-v2/code-scanning/alerts --paginate \
   --jq '[.[] | select(.state == "open") | .number]' \
   2>/dev/null | jq -s 'add'
 ```
@@ -91,7 +91,7 @@ high-risk list from GitHub code scanning.
 ### 1. Query All Open Alerts
 
 ```bash
-gh api repos/tryweb/ai-engkit/code-scanning/alerts --paginate \
+gh api repos/tryweb/ai-engkit-v2/code-scanning/alerts --paginate \
   --jq '[.[] | select(.state == "open") | {number, rule: .rule.id, severity: .rule.security_severity_level, description: .rule.description, path: .most_recent_instance.location.path}]' \
   2>/dev/null | jq -s 'add'
 ```
@@ -99,7 +99,7 @@ gh api repos/tryweb/ai-engkit/code-scanning/alerts --paginate \
 For a quick summary by severity:
 
 ```bash
-gh api repos/tryweb/ai-engkit/code-scanning/alerts --paginate \
+gh api repos/tryweb/ai-engkit-v2/code-scanning/alerts --paginate \
   --jq '[.[] | select(.state == "open")] | group_by(.rule.security_severity_level) | map({severity: .[0].rule.security_severity_level, count: length}) | sort_by(.count) | reverse' \
   2>/dev/null | jq -s 'add | .[0]'
 ```
@@ -133,7 +133,7 @@ Common high-false-positive categories in this container:
 **Manual single-alert dismissal:**
 
 ```bash
-gh api -X PATCH repos/tryweb/ai-engkit/code-scanning/alerts/{number} \
+gh api -X PATCH repos/tryweb/ai-engkit-v2/code-scanning/alerts/{number} \
   -f state="dismissed" \
   -f dismissed_reason="won't fix" \
   -f dismissed_comment="Not exploitable in headless dev container — $REASON"
@@ -143,13 +143,13 @@ gh api -X PATCH repos/tryweb/ai-engkit/code-scanning/alerts/{number} \
 
 ```bash
 # 1. Save all open alert numbers
-gh api repos/tryweb/ai-engkit/code-scanning/alerts --paginate \
+gh api repos/tryweb/ai-engkit-v2/code-scanning/alerts --paginate \
   --jq '[.[] | select(.state == "open") | .number]' \
   2>/dev/null | jq -s 'add' > /tmp/alerts.json
 
 # 2. Dismiss in parallel (xargs -P 8)
 jq -r '.[]' /tmp/alerts.json | xargs -P 8 -I {} sh -c '
-  gh api -X PATCH "repos/tryweb/ai-engkit/code-scanning/alerts/{}" \
+  gh api -X PATCH "repos/tryweb/ai-engkit-v2/code-scanning/alerts/{}" \
     -f state="dismissed" \
     -f dismissed_reason="won t fix" \
     -f dismissed_comment="Container image scan accepted risk" \
@@ -171,7 +171,7 @@ Always verify after any dismissal operation:
 Or manually:
 
 ```bash
-gh api repos/tryweb/ai-engkit/code-scanning/alerts --paginate \
+gh api repos/tryweb/ai-engkit-v2/code-scanning/alerts --paginate \
   --jq '[.[] | select(.state == "open") | .number]' \
   2>/dev/null | jq -s 'add | length'
 ```
@@ -181,7 +181,7 @@ Output should be `0`. If not, remaining alerts need individual review.
 ### 6. Compile High-Risk Report (for remaining alerts)
 
 ```bash
-gh api repos/tryweb/ai-engkit/code-scanning/alerts --paginate \
+gh api repos/tryweb/ai-engkit-v2/code-scanning/alerts --paginate \
   --jq '[.[] | select(.state == "open")] | group_by(.rule.security_severity_level) | map({severity: .[0].rule.security_severity_level, items: [.[] | {number, rule: .rule.id, path: .most_recent_instance.location.path}]}) | sort_by(.severity) | reverse' \
   2>/dev/null | jq -s 'add'
 ```
@@ -215,7 +215,7 @@ recovery, and output formatting in one shot.
 ### 1. Run the helper script
 
 ```bash
-.opencode/scripts/check-versions.sh check
+CHECK_V2_LINE=1 .opencode/scripts/check-versions.sh check
 ```
 
 This walks every `ARG <NAME>=...` in `Dockerfile` and prints a table like:
@@ -240,7 +240,7 @@ checks, use `outdated` (exit 1 if anything needs bumping).
 | `BUILDX_VERSION` | github:docker/buildx | `gh release view` |
 | `GH_VERSION` | github:cli/cli | `gh release view` |
 | `MARKSMAN_VERSION` | github:artempyanykh/marksman | `gh release view` (date-based) |
-| `OPENCODE_VERSION` | npm:opencode-ai | `https://registry.npmjs.org/opencode-ai/latest` |
+| `OPENCODE_CLI_VERSION` | npm:@opencode/cli | `https://registry.npmjs.org/@opencode%2Fcli/latest` |
 | `OPENCHAMBER_VERSION` | npm:@openchamber/web | `https://registry.npmjs.org/@openchamber/web/latest` |
 | `PLAYWRIGHT_VERSION` | npm:playwright | `https://registry.npmjs.org/playwright/latest` |
 | `PLAYWRIGHT_MCP_VERSION` | npm:@playwright/mcp | `https://registry.npmjs.org/@playwright/mcp/latest` |
@@ -280,22 +280,22 @@ sed -i 's/^ARG COMPOSE_VERSION=.*$/ARG COMPOSE_VERSION=NEW_VERSION/' Dockerfile
 sed -i 's/^ARG BUILDX_VERSION=.*$/ARG BUILDX_VERSION=NEW_VERSION/' Dockerfile
 ```
 
-**Do NOT update OPENCODE_VERSION or OPENCHAMBER_VERSION** unless the user
+**Do NOT update OPENCODE_CLI_VERSION or OPENCHAMBER_VERSION** unless the user
 explicitly requests it — they follow a different release cadence and may have
 use-specific version requirements.
 
 ### 5. Rebuild (Optional, ask user)
 
 ```bash
-docker compose -p dev -f docker-compose.dev.yml build ai-dev
+docker compose --env-file .env.dev -f docker-compose.dev.yml build ai-dev
 ```
 
 Verify after build:
 
 ```bash
-docker run --rm ai-engkit-dev docker --version
-docker run --rm ai-engkit-dev docker compose version
-docker run --rm ai-engkit-dev docker buildx version
+docker run --rm ai-engkit-ai-v2dev docker --version
+docker run --rm ai-engkit-ai-v2dev docker compose version
+docker run --rm ai-engkit-ai-v2dev docker buildx version
 ```
 
 ---
@@ -351,7 +351,7 @@ docker run --rm ai-engkit-dev docker buildx version
 
 ## Rules
 
-- Never change OPENCODE_VERSION or OPENCHAMBER_VERSION without explicit user request
+- Never change OPENCODE_CLI_VERSION or OPENCHAMBER_VERSION without explicit user request
 - Always ask before dismissing alerts — show the list of proposed dismissals first
 - Always verify version updates by reading the updated file after edit
 - Never rebuild without asking (Mode A doesn't need build; Mode B asks in step 5)

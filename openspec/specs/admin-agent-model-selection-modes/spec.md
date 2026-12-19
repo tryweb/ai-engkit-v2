@@ -227,7 +227,7 @@ Mode-aware Generate Suggestions SHALL perform filtering and ranking only; it SHA
 
 #### Scenario: Suggestions do not probe or persist
 - **WHEN** an administrator generates suggestions
-- **THEN** the system performs no candidate inference probe, does not restart managed OpenCode, and does not modify `omo.jsonc`
+- **THEN** the system performs no candidate inference probe, does not restart managed OpenCode, and does not modify `routing.json`
 
 #### Scenario: Accepted suggestion uses existing Apply flow
 - **WHEN** an administrator accepts a recommendation and applies it

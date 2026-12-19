@@ -3,7 +3,7 @@
 Defines command dispatch on the ai-admin agent: parsing and routing of `command` messages from the Center Server to the `upgrade`, `reconfigure`, and `restart` handlers, and the in-memory FIFO deferral queue that holds commands blocked by an in-progress upgrade or a dropped connection.
 ## Requirements
 
-> **Container naming.** The agent module operates in the production environment only. Compose services `ai-dev` and `ai-admin` correspond to the production containers `ai-engkit` and `ai-engkit-admin`. The test/dev containers (`ai-engkit-dev`, `ai-engkit-admin-dev`) are used only while developing or testing the module itself; the existing sibling-name convention (`getSiblingDevContainerName`) derives the correct container from the admin container's own name, so a development run targets the dev containers and never production.
+> **Container naming.** Compose services are `ai-dev` and `ai-admin`. The sibling-name convention resolves these to production containers `ai-engkit-v2` and `ai-engkit-admin-v2`, or development containers `ai-engkit-v2dev` and `ai-engkit-admin-v2dev`.
 
 ### Requirement: Commands are parsed and routed to handlers
 
@@ -196,7 +196,7 @@ The `upgrade` command SHALL execute the existing `runUpgrade()` pipeline (pull l
 
 ### Requirement: Reconfigure command updates env and restarts the ai-dev container
 
-The `reconfigure` command SHALL write the supplied key/value pairs to `/opt/ai-engkit/.env` via the existing env library and restart the ai-dev container (`ai-engkit`) via the existing `restartAiDev()` flow, then report the outcome.
+The `reconfigure` command SHALL write the supplied key/value pairs to `/opt/ai-engkit/.env` via the existing env library and restart the ai-dev container (`ai-engkit-v2` in production) via the existing `restartAiDev()` flow, then report the outcome.
 
 #### Scenario: Env values are updated and the ai-dev container restarted
 - **WHEN** a `reconfigure` command with an `env` object containing only string values is received
@@ -210,16 +210,16 @@ The `reconfigure` command SHALL write the supplied key/value pairs to `/opt/ai-e
 
 ### Requirement: Restart command restarts a container
 
-The `restart` command SHALL restart the container named in the command payload. The payload names one of the two compose services, `ai-dev` or `ai-admin`, which the agent resolves to the production containers `ai-engkit` and `ai-engkit-admin` (via the sibling-name convention; a development run resolves to the dev containers instead). When the target is the admin container itself, the `ack` SHALL be sent before the restart executes so the outcome is not lost when the connection drops (response-first pattern).
+The `restart` command SHALL restart the container named in the command payload. The payload names one of the two compose services, `ai-dev` or `ai-admin`, which the agent resolves to the production containers `ai-engkit-v2` and `ai-engkit-admin-v2` (via the sibling-name convention; a development run resolves to the dev containers instead). When the target is the admin container itself, the `ack` SHALL be sent before the restart executes so the outcome is not lost when the connection drops (response-first pattern).
 
 #### Scenario: Restart the ai-dev container
 - **WHEN** a `restart` command targeting `ai-dev` is received
-- **THEN** the ai-dev container (`ai-engkit`) is restarted
+- **THEN** the ai-dev container (`ai-engkit-v2` in production) is restarted
 - **AND** an `ack` message reporting the outcome is sent
 
 #### Scenario: Restart the admin container (self-restart)
 - **WHEN** a `restart` command targeting `ai-admin` is received
-- **THEN** an `ack` message is sent first, and the admin container (`ai-engkit-admin`) is then restarted (recreate with the latest image, mirroring the existing admin restart endpoint)
+- **THEN** an `ack` message is sent first, and the admin container (`ai-engkit-admin-v2` in production) is then restarted (recreate with the latest image, mirroring the existing admin restart endpoint)
 
 #### Scenario: Unknown restart target
 - **WHEN** a `restart` command names a target other than `ai-dev` or `ai-admin`

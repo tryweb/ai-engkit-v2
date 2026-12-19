@@ -1,5 +1,7 @@
 # Upgrade Engine: Throwing Subscriber Breaks Upgrade State Machine
 
+> **Historical V2 incident record.** The step list, container names, timeout, and host observations describe the recorded version and may have changed; see the [README](../../../README.md) and current upgrade implementation.
+
 ## Context
 
 AI-EngKit Admin Dashboard's Upgrade Engine runs a 7-step pipeline (`digest_compare` → `backup` → `merge_env` → `recreate` → `poll_health` → `reconcile` → `cleanup`) and emits progress via SSE (`GET /api/upgrade/log`). Subscribers include browser SSE clients and the center-agent event bridge (`createUpgradeEventBridge`), which forwards upgrade events to a remote center over a websocket.

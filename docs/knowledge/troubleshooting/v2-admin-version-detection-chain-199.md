@@ -1,5 +1,7 @@
 # V2 Admin version detection verified across v2.0.8–v2.0.23 on prod-199
 
+> **Historical V2 verification record.** The host, version range, compose path, and pin values are a dated snapshot, not current deployment state or commands; consult the [README](../../../README.md) and current version-detection implementation.
+
 ## Context
 
 The V2 prod stack on `192.168.11.198`/`192.168.11.199` runs Compose project `v2`

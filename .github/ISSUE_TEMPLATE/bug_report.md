@@ -31,8 +31,8 @@ Describe what actually happened.
 - Docker Compose version:
 - ai-engkit version / image tag:
 - Installation method:
-  - [ ] `install.sh`
-  - [ ] `upgrade.sh`
+  - [ ] `install-v2.sh`
+  - [ ] `upgrade-v2.sh`
   - [ ] local development build
 - Workspace mode:
   - [ ] named volume

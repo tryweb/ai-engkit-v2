@@ -1,5 +1,7 @@
 # Release Channels: Publish Versions, Promote `latest` Explicitly
 
+> **Historical V1 design.** The image names, tags, scripts, CI details, and examples below describe the former V1 repository and are not current V2 operating instructions. For the V2 image and upgrade procedure, see [README](../../../README.md#upgrade-and-rollback) and the current workflows.
+
 ## Context
 
 ai-engkit ships as a self-hosted image (`ghcr.io/tryweb/ai-engkit`) that external

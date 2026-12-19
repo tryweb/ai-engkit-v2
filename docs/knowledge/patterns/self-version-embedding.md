@@ -1,5 +1,7 @@
 # AI-EngKit Self-Version Embedding
 
+> **Historical implementation record (V1 / pre-split V2).** Versioning examples and code paths below may no longer match this repository; see the [README](../../../README.md) and current build/version implementation before use.
+
 ## Context
 
 AI-EngKit needs to display its own version on the admin dashboard Versions

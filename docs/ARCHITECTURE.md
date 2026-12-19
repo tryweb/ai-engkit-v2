@@ -36,7 +36,7 @@ graph TB
         subgraph "ai-engkit-v2 (ai-dev)"
             OC["OpenCode 2<br/>AI Assistant (Backend)"]
             CH["OpenChamber 2<br/>Web Server (Frontend)"]
-            API["API :4095 (internal)"]
+            API["API (internal, dynamically assigned port)"]
             TOOLS["Developer Tools<br/>git, python, tmux..."]
         end
 
@@ -50,7 +50,7 @@ graph TB
     end
 
     BROWSER -->|"HTTP/WS host :8002 → :3000"| CH
-    CH -->|"WebSocket :4095"| API
+    CH -->|"API connection"| API
     ADMIN_BROWSER -->|"HTTP host :8082 → :8080"| ADMIN
     ADMIN -->|"docker exec"| OC
     DOCKER_EXEC["💻 docker exec<br/>OpenCode CLI (in-container only)"] -->|"exec into ai-engkit-v2"| OC
@@ -78,7 +78,7 @@ graph LR
     subgraph "ai-dev Service (container ai-engkit-v2)"
         direction TB
         PORT3000[":3000 OpenChamber 2<br/>Web UI"]
-        OC_API[":4095 OpenCode 2<br/>API Server"]
+        OC_API["OpenCode 2 API Server<br/>(dynamic internal port)"]
         ENTRYPOINT["entrypoint.sh (image ENTRYPOINT)"]
         INIT_SCRIPTS["entrypoint.d/* init scripts"]
         CMD_BOX["CMD: openchamber serve → reconcile-agent-models → openchamber logs"]
@@ -100,12 +100,12 @@ graph LR
 
 ```mermaid
 graph TD
-    A["ai-dev starts"] --> D["OpenCode 2 API :4095 ready"]
+    A["ai-dev starts"] --> D["OpenCode 2 API ready<br/>(dynamic internal port)"]
     D --> E["OpenChamber 2 Web :3000 starts"]
     E --> F["Open the Web UI"]
 
     G["User accesses host :8002"] --> H["OpenChamber :3000"]
-    H -->|"WebSocket/SSE"| I["OpenCode :4095"]
+    H -->|"WebSocket/SSE"| I["OpenCode API"]
 
     style A fill:#fff3e0
     style D fill:#e3f2fd
@@ -239,7 +239,6 @@ The Admin API upgrade path (`POST /api/upgrade`) is version-gated to the V2 majo
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ADMIN_PORT` | `8080` | Container port for the admin dashboard (host side is `ADMIN_V2_PORT`) |
 | `ADMIN_PASSWORD` | *(required)* | Admin login password (prompted by `install-v2.sh`) |
 | `CHAMBER_V2_PORT` | `8002` | Host port for OpenChamber (V2 prod; dev uses `CHAMBER_V2DEV_PORT=8003`) |
 | `ADMIN_V2_PORT` | `8082` | Host port for the Admin Dashboard (V2 prod; dev uses `ADMIN_V2DEV_PORT=8083`) |
@@ -491,7 +490,7 @@ graph TB
     subgraph "Docker Bridge Network (project v2)"
         subgraph "ai-engkit-v2"
             CONTAINER_3000["3000 OpenChamber<br/>Web Server"]
-            CONTAINER_4095["4095 OpenCode<br/>API Server (internal)"]
+            CONTAINER_4095["OpenCode API Server<br/>(dynamic internal port)"]
         end
 
         subgraph "ai-engkit-admin-v2"
@@ -683,11 +682,11 @@ flowchart LR
 | Attribute | Description |
 |------|------|
 | Purpose | AI coding assistant (backend engine) |
-| Version | `2.4.5` (`ARG OPENCODE_VERSION` / `OPENCODE_CLI_VERSION` in `Dockerfile`, package `@opencode/cli`) |
+| Version | `ARG OPENCODE_CLI_VERSION` in `Dockerfile` (package `@opencode/cli`) |
 | Config file | `~/.config/opencode/opencode.json` (always plugin-free on V2) |
 | Default agent | Sisyphus (`default_agent` in the managed config slice) |
 | Database | `~/.local/share/opencode/opencode.db` (V2 migrates it in place — hence disjoint volumes) |
-| API port | 4095 |
+| API port | Dynamically assigned by OpenChamber unless explicitly configured; not published by the standard Compose setup |
 | Protocol | HTTP + SSE (Server-Sent Events) |
 | SDK | `@opencode-ai/sdk` |
 
@@ -696,7 +695,7 @@ flowchart LR
 | Attribute | Description |
 |------|------|
 | Purpose | Web/Desktop UI for OpenCode (frontend GUI) |
-| Version | `2.9.0` (`ARG OPENCHAMBER_VERSION` in `Dockerfile`, package `@openchamber/web`) |
+| Version | `ARG OPENCHAMBER_VERSION` in `Dockerfile` (package `@openchamber/web`) |
 | Relationship to OpenCode | Separate project that connects to the OpenCode server over API |
 | Service port | 3000 (mapped to host port 8002 on V2 prod, 8003 on V2 dev) |
 | Transport | WebSocket (terminal) + SSE (chat) |

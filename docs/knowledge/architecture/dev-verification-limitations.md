@@ -1,5 +1,7 @@
 # Dev Environment Verification Limitations
 
+> **Historical V1 / pre-split V2 scope.** The compose files, image names, and verification commands below describe the layout at the time of the recorded evidence; do not treat them as current V2 instructions. See the repository [README](../../../README.md) and current compose files/implementation.
+
 ## Context
 
 ai-engkit has two deployment modes:

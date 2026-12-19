@@ -26,32 +26,17 @@ before handing an approved upgrade to this workflow.
 
 ## Workflow
 
-### 0. Detect the release line
-
-Determine which line this checkout follows before running anything:
-
-```bash
-git branch --show-current
-```
-
-- **The v2 line branch** (currently `v2`; its name is tracked by the
-  `V2_BRANCH` repository variable — see
-  `docs/knowledge/tooling/v2-branch-wiring.md`) → V2 mode: prefix every
-  `check-versions.sh` invocation with `CHECK_V2_LINE=1`. In V2 mode the script
-  resolves pins from the Dockerfile `ARG` defaults (single source of truth;
-  the compose file forwards bare build-arg keys) and
-  **skips `OH_MY_OPENAGENT_VERSION` entirely** (D1: the v2 line carries no OMO
-  runtime). Without the prefix you get V1 defaults, including two false
-  positives (`opencode-ai` 1.x track, OMO bump) and one hidden true positive
-  (`@opencode/cli` 2.x latest).
-- **Anything else (`main`, v1.x)** → run as-is (V1 defaults).
-
 ### 1. Check Current Status
+
+This is a V2-only repository. Always prefix every checker invocation with
+`CHECK_V2_LINE=1`; otherwise the checker uses legacy defaults. V2 pin sources
+are the Dockerfile ARG defaults plus any explicit build args in
+`docker-compose.dev.yml`; OMO is not part of the V2 runtime.
 
 Run the version check script to see which pins are outdated:
 
 ```bash
-.opencode/scripts/check-versions.sh outdated
+CHECK_V2_LINE=1 .opencode/scripts/check-versions.sh outdated
 ```
 
 - **exit 0** → nothing outdated. Inform the user and stop.
@@ -60,7 +45,7 @@ Run the version check script to see which pins are outdated:
 If exit 1, also run the full table for the user to review:
 
 ```bash
-.opencode/scripts/check-versions.sh check
+CHECK_V2_LINE=1 .opencode/scripts/check-versions.sh check
 ```
 
 ### 2. Present Updates to User
@@ -80,17 +65,17 @@ For each package to update, use `sed` to replace the ARG line:
 sed -i "s/^ARG <NAME>=.*/ARG <NAME>=<NEW_VERSION>/" Dockerfile
 
 # Example:
-sed -i "s/^ARG OPENCODE_VERSION=.*/ARG OPENCODE_VERSION=1.18.4/" Dockerfile
+sed -i "s/^ARG OPENCODE_CLI_VERSION=.*/ARG OPENCODE_CLI_VERSION=2.6.4/" Dockerfile
 ```
 
 Use `check-versions.sh json` to fetch the correct latest version for each ARG:
 
 ```bash
 # Get the latest version for a specific ARG (from the json output)
-LATEST=$(bash .opencode/scripts/check-versions.sh json | python3 -c "
+LATEST=$(CHECK_V2_LINE=1 bash .opencode/scripts/check-versions.sh json | python3 -c "
 import json,sys
 d=json.load(sys.stdin)
-name='OPENCODE_VERSION'
+name='OPENCODE_CLI_VERSION'
 if name in d and d[name]['status'] == 'outdated':
     print(d[name]['latest'])
 ")
@@ -100,12 +85,13 @@ Then apply:
 
 ```bash
 if [ -n "$LATEST" ]; then
-  sed -i "s/^ARG OPENCODE_VERSION=.*/ARG OPENCODE_VERSION=${LATEST}/" Dockerfile
-  echo "Updated OPENCODE_VERSION to ${LATEST}"
+  sed -i "s/^ARG OPENCODE_CLI_VERSION=.*/ARG OPENCODE_CLI_VERSION=${LATEST}/" Dockerfile
+  echo "Updated OPENCODE_CLI_VERSION to ${LATEST}"
 fi
 ```
 
-**Repeat for each outdated package** the user chose to update.
+**Repeat for each outdated package** the user chose to update, with
+`CHECK_V2_LINE=1` on every checker call.
 
 **Derived pin: `BUN_VERSION`.** This pin is not compared against Bun's own
 latest release. `check-versions.sh` reports its target as the Bun release the
@@ -132,99 +118,76 @@ Compatibility between the MCP driver and that Chromium is verified ONLY by the
 integration tests (headless Chromium launch must pass) — do not skip them after
 any bump of either pin.
 
-`OH_MY_OPENAGENT_VERSION` is a Dockerfile pin and is included in the standard
-`outdated` and `json` output. Update it with the same `ARG` replacement flow;
-do not use `--latest` for OMO because that flag is only for packages without a
-Dockerfile pin.
+V2 has no OMO runtime or schema to update. The dev Compose file forwards bare
+build-arg keys, so the Dockerfile defaults apply unless the host environment
+explicitly overrides them. Check for unintended overrides before building.
 
-**Also sync the baked OMO schema reference.** `.opencode/omo.jsonc.default`
-pins the OMO JSON schema to a versioned tag in its `$schema` URL (e.g.
-`https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/v4.19.3/assets/omo.schema.json`).
-This is NOT tracked by `check-versions.sh` — it must be updated manually with
-the same version every time `OH_MY_OPENAGENT_VERSION` is bumped, otherwise the
-file's schema reference silently lags the installed plugin:
-
-```bash
-# After updating ARG OH_MY_OPENAGENT_VERSION=<NEW_VERSION>:
-OMO_SCHEMA_TAG="${LATEST#v}"
-sed -i "s|https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/v[0-9.]*/assets/omo.schema.json|https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/v${OMO_SCHEMA_TAG}/assets/omo.schema.json|" .opencode/omo.jsonc.default
-```
-
-Validate the result (the only `vX.Y.Z` left in the file should be the new one):
-
-```bash
-grep -o 'oh-my-openagent/v[0-9.]*/assets/omo.schema.json' .opencode/omo.jsonc.default
-```
-
-The `$schema` field is editor-only (runtime merge ignores it), but keeping it
-aligned avoids stale IDE validation after the plugin moves forward.
-
-> **V2 line: skip OMO entirely.** Do not bump `OH_MY_OPENAGENT_VERSION` and do
-> not touch `.opencode/omo.jsonc.default` — the V2 line carries no OMO runtime
-> (the `docker-compose.dev.yml` default is a dead parameter). The script already
-> omits the OMO row in V2 mode.
-
-### 3b. Apply Updates on the V2 line
-
-Version pins are single-sourced from the Dockerfile `ARG` defaults; the v2
-compose file forwards bare build-arg keys (host env wins when set, Dockerfile
-default otherwise). **Do not add version defaults to the compose file** — bump
-the Dockerfile `ARG` exactly as in §3 (same `sed` flow), and leave
-`docker-compose.dev.yml` untouched (its bare keys need no edit).
-
-After changing `OPENCHAMBER_VERSION`, re-run `check-versions.sh json` in V2
-mode: the `BUN_VERSION` target derives from the new OpenChamber tag. Also
-cross-check the OpenCode CLI floor the new OpenChamber requires (v2 docs carry
-`requires OpenCode 2.0.x+` style floors) — never ship a mispaired 2.x/1.x
-stack; the script's locked-pair guard only sees what you feed it.
+After changing `OPENCHAMBER_VERSION`, re-run the JSON checker in V2 mode:
+`CHECK_V2_LINE=1 .opencode/scripts/check-versions.sh json`. Its Bun target
+derives from that OpenChamber tag. Cross-check the new release's required
+OpenCode CLI floor before applying the update.
 
 ### 4. Build the Dev Image
 
 ```bash
-docker compose --env-file .env.dev -p dev -f docker-compose.dev.yml build ai-dev
+docker compose --env-file .env.dev -f docker-compose.dev.yml build ai-dev
 ```
 
-> **V2 line:** build the V2 image instead, with the `v2-b` builder (the
-> default BuildKit worker fails its network prestart hook in this environment
-> with a `libnftables.so.1` error):
->
-> ```bash
-> docker buildx build --builder v2-b --load --network=host \
->   --build-arg OPENCODE_CLI_PACKAGE=@opencode/cli \
->   --build-arg OPENCODE_CLI_VERSION=<NEW> \
->   --build-arg OPENCHAMBER_VERSION=<NEW> \
->   -t ai-engkit-ai-v2dev .
-> ```
-
-If the build fails, report the error to the user and stop. Do not proceed.
+If the default builder fails with the documented `libnftables.so.1` prestart
+error, see [V2 dev bring-up pitfalls](../../../docs/knowledge/troubleshooting/v2dev-bring-up-pitfalls.md)
+for the environment-specific `v2-b` builder workaround. Do not assume every
+host needs it. If the build still fails, report the error and stop.
 
 ### 5. Run Integration Tests
 
-Start the dev container and run tests:
+**Use only a disposable V2 dev stack and workspace.** `test/test-v2.sh cell1`
+deletes and reseeds `/home/devuser/workspace/.opencode/agents` in the dev
+workspace volume. Do not run it against a workspace containing changes you
+need to keep; back them up and switch to a disposable environment first.
+
+Start the dev containers and wait for both service endpoints before running
+tests. Published ports can be reached via localhost on the Docker host or the
+Compose bridge gateway from a DooD sibling container:
 
 ```bash
-docker compose --env-file .env.dev -p dev -f docker-compose.dev.yml up -d
+docker compose --env-file .env.dev -f docker-compose.dev.yml up -d
 
-# Wait for container to be ready
+# Wait for both containers to be running.
 for i in $(seq 1 30); do
-  STATUS=$(docker inspect ai-engkit-dev --format='{{.State.Status}}' 2>/dev/null)
-  [ "$STATUS" = "running" ] && break
-  [ "$i" -eq 30 ] && echo "ERROR: Container failed to start" && exit 1
+  DEV_STATUS=$(docker inspect ai-engkit-v2dev --format='{{.State.Status}}' 2>/dev/null || true)
+  ADMIN_STATUS=$(docker inspect ai-engkit-admin-v2dev --format='{{.State.Status}}' 2>/dev/null || true)
+  [ "$DEV_STATUS" = "running" ] && [ "$ADMIN_STATUS" = "running" ] && break
+  [ "$i" -eq 30 ] && echo "ERROR: V2 dev containers failed to start" && exit 1
   sleep 2
 done
-sleep 5
 
-# Resolve the ai-dev service inside the dev project; do not depend on Compose listing order.
-CONTAINER=$(docker compose --env-file .env.dev -p dev -f docker-compose.dev.yml ps -q ai-dev 2>/dev/null)
+# Check each endpoint independently; custom host ports must match .env.dev.
+CHAMBER_PORT="${CHAMBER_V2DEV_PORT:-8003}"
+ADMIN_PORT="${ADMIN_V2DEV_PORT:-8083}"
+GW=$(docker inspect ai-engkit-v2dev \
+  --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' 2>/dev/null || true)
+for endpoint in "${CHAMBER_PORT}:/" "${ADMIN_PORT}:/healthz"; do
+  PORT="${endpoint%%:*}"
+  PATHNAME="${endpoint#*:}"
+  READY=0
+  for i in $(seq 1 60); do
+    if curl -sf -m 2 -o /dev/null "http://localhost:${PORT}${PATHNAME}" ||
+       { [ -n "$GW" ] && curl -sf -m 2 -o /dev/null "http://${GW}:${PORT}${PATHNAME}"; }; then
+      READY=1
+      break
+    fi
+    sleep 2
+  done
+  [ "$READY" -eq 1 ] || { echo "ERROR: service on port $PORT is not ready"; exit 1; }
+done
 
 # Run tests
-./test/run-tests.sh "$CONTAINER"
+./test/test-v2.sh
+./test/test-v2-admin-integration.sh
+bun test --isolate src/
+# After Playwright pin updates, also verify headless Chromium through the dev
+# container's pw-mcp path.
 ```
-
-> **V2 line:** replace the gate with the V2 gates — `test/test-v2.sh`
-> cells, `bun test src/`, plus the Admin live checks. After any Playwright pin
-> bump, the headless Chromium launch must pass through the V2 container's
-> `pw-mcp` path specifically.
 
 If any test fails, report and stop. Do not commit.
 

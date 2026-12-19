@@ -1,5 +1,7 @@
 # V2 Branch Wiring — One Source of Truth for the V2 Branch Name
 
+> **Historical pre-split CI design — do not follow the rename checklist for this repository.** V2 is now the independent `tryweb/ai-engkit-v2` repository on `main`; consult the current workflows and [README](../../../README.md) for its release wiring.
+
 ## Context
 
 `ci.yml` routes work to the V1 or V2 line by branch name: `build` runs for the

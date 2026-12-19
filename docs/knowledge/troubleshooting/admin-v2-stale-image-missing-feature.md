@@ -1,5 +1,7 @@
 # Admin V2 顯示缺功能時先查容器映像版本
 
+> **歷史 V2 事件紀錄（拆分前）。** 下列主機、映像標籤與路徑是當時觀察值，不代表目前部署或操作指令；請先查閱目前的 [README](../../../README.md)、Compose 檔與實作。
+
 ## Context
 
 V2 prod 疊（`docker-compose.v2.yml`，project `v2`）的 `ai-dev` 與 `ai-admin`

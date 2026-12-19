@@ -1,5 +1,7 @@
 # Upgrade Engine: SSE Streaming and Docker Compose Pitfalls
 
+> **Historical V1 / pre-split V2 incident record.** The pipeline shape, endpoint, and commands below are from the implementation at capture time; consult the [README](../../../README.md) and current upgrade engine before applying them.
+
 ## Context
 
 AI-EngKit Admin Dashboard's "Upgrade Engine" feature runs `upgrade.sh` logic from the browser. The upgrade pipeline has 6 steps:

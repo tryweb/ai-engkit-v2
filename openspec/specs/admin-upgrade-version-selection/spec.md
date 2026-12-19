@@ -6,12 +6,12 @@ Give Admin operators a clear and safe way to upgrade to the current official rel
 
 ### Requirement: Discover formal releases from GHCR
 
-The system SHALL obtain image tags from the public GHCR OCI Distribution API and SHALL expose only formal `v1.x.y` release tags in the version selector.
+The system SHALL obtain image tags from the public GHCR OCI Distribution API and SHALL expose only formal `v1.x.y` or `v2.x.y` release tags in the version selector. This repository publishes V2 releases; V1 acceptance is retained by the tag parser.
 
 #### Scenario: Formal release list is returned
 
 - **WHEN** the Admin requests available upgrade versions
-- **THEN** the system returns formal `v1.x.y` tags ordered from highest semantic version to lowest
+- **THEN** the system returns formal `v1.x.y` or `v2.x.y` tags ordered from highest semantic version to lowest
 
 #### Scenario: Non-release tags are excluded
 
@@ -24,8 +24,8 @@ The system SHALL resolve the manifest digest referenced by `latest` and SHALL id
 
 #### Scenario: Latest maps to a formal release
 
-- **WHEN** `latest` and a formal `v1.x.y` tag reference the same manifest digest
-- **THEN** the Admin marks that `v1.x.y` as the official release and labels it as `latest`
+- **WHEN** `latest` and a formal release tag reference the same manifest digest
+- **THEN** the Admin marks that tag as the official release and labels it as `latest`
 
 #### Scenario: Latest has no formal release alias
 
@@ -53,7 +53,7 @@ The Admin SHALL present mutually exclusive official-release and specified-versio
 #### Scenario: Official release is selected by default
 
 - **WHEN** the upgrade page loads with `configured_version: null` and an official release was resolved
-- **THEN** the official-release choice is selected and displays its `v1.x.y` tag with a `latest` label
+- **THEN** the official-release choice is selected and displays its formal release tag with a `latest` label
 
 #### Scenario: Pinned installation defaults to specified release
 
@@ -62,7 +62,7 @@ The Admin SHALL present mutually exclusive official-release and specified-versio
 
 #### Scenario: Operator chooses a specified release
 
-- **WHEN** the operator selects the specified-version choice and a listed `v1.x.y` tag
+- **WHEN** the operator selects the specified-version choice and a listed formal release tag
 - **THEN** that tag becomes the upgrade target and the official-release choice is deselected
 
 #### Scenario: Configured version is not discoverable
@@ -134,7 +134,7 @@ The version discovery and upgrade endpoints SHALL remain protected by Admin auth
 
 #### Scenario: No formal release is available
 
-- **WHEN** discovery succeeds but returns no formal `v1.x.y` release
+- **WHEN** discovery succeeds but returns no formal release
 - **THEN** no version is selected, upgrade submission is disabled, and the Admin explains that no formal release is available
 
 ### Requirement: Validate and persist the selected target

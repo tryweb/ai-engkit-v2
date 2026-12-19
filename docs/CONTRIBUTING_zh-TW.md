@@ -88,11 +88,11 @@ flowchart TD
 
 ```bash
 # 1. Fork 並 Clone 儲存庫
-git clone https://github.com/YOUR_USERNAME/ai-engkit.git
-cd ai-engkit
+git clone https://github.com/YOUR_USERNAME/ai-engkit-v2.git
+cd ai-engkit-v2
 
 # 2. 加入上游儲存庫（選擇性）
-git remote add upstream https://github.com/tryweb/ai-engkit.git
+git remote add upstream https://github.com/tryweb/ai-engkit-v2.git
 
 # 3. 建立功能分支
 git checkout -b feature/your-feature-name
@@ -115,7 +115,7 @@ curl http://localhost:8003/
 ```bash
 # 拉取最新變更
 git fetch upstream
-git rebase upstream/v2
+git rebase upstream/main
 
 # 執行測試
 ./test/run-tests.sh
@@ -151,7 +151,7 @@ docker compose --env-file .env.dev -f docker-compose.dev.yml exec ai-dev bash
 - 作業系統：[例如 Ubuntu 22.04]
 - Docker 版本：[例如 24.0.5]
 - Docker Compose 版本：[例如 2.24.5]
-- 映像檔標籤：[例如 latest, v1.0.0]
+- 映像檔標籤：[例如 latest, v2.0.0]
 
 ## 日誌輸出
 ```
@@ -362,16 +362,13 @@ assert_dir_exists "描述" "/path/to/dir"
 
 ### 發布步驟
 
-本專案的發布流程已自動化，**不要**手動建立 tag 或編輯 Dockerfile 版本號。
+發布由維護者依 `/release` 流程執行；不要自行建立發布 tag。Dockerfile 的版本 pin 變更仍須依更新流程審查及驗證。
 
 ```mermaid
 flowchart TD
     A["本地開發完成"] --> B["提交 PR 合併至 main"]
-    B --> C{是否破壞性變更?}
-    C -->|是| D["人工 review<br/>(PR 流程)"]
-    C -->|否| E["CI auto-release<br/>(.github/workflows/ci.yml)"]
-    D --> F["合併後 CI 自動發布"]
-    E --> F
+    B --> C["維護者驗證與確認發布"]
+    C --> F["建立並推送版本 tag"]
     F --> G["GitHub Release<br/>+ GHCR image push"]
 
     style A fill:#e3f2fd
@@ -387,16 +384,16 @@ flowchart TD
 ```
 
 skill 會：
-1. 跑本地測試（包含 memory plugin E2E）
+1. 依 skill 的 V2 驗證流程跑本地測試
 2. 根據 commit 歷史自動計算 MAJOR / MINOR / PATCH bump
 3. 產生 release notes
 4. 提示確認後打 tag 並推送到 GitHub
 
-> GitHub Actions 接著會自動 build、test、推送到 `ghcr.io/{owner}/ai-engkit:{version}`、建立 GitHub Release。
+> GitHub Actions 接著會自動 build、test、推送版本標籤到 `ghcr.io/{owner}/ai-engkit-v2:{version}`、建立 GitHub Release；`latest` 由獨立的推廣流程更新。
 
 #### 例外：Dockerfile pinned 版本
 
-`Dockerfile` 中的 `OPENCODE_VERSION`、`OPENCHAMBER_VERSION` 等 ARG 升版**不需要**手動發布 tag — `.github/workflows/dependency-update.yml` 每週日 21:30 UTC 自動偵測上游版本，自動跑 build / test / Grype scan，通過後自動開 PR（破壞性變更）或 auto-release（patch 安全更新）。auto-release 前會檢查自上次 stable release 以來是否存在未釋出的 `feat`/`fix`/`ci` 等 commit：若存在則**跳過** auto-release 並開 issue，改以 `/release` skill 手動發布，避免依賴更新把人類 commit 一起打包成 dependency-only patch release。
+`Dockerfile` 中的 `OPENCODE_CLI_VERSION`、`OPENCHAMBER_VERSION` 等 ARG 由 `.github/workflows/dependency-update.yml` 每週日 21:30 UTC 檢查；流程依變更類型及驗證結果開 PR、發布或建立 issue。auto-release 前會檢查自上次 stable release 以來是否存在未釋出的重大 commit：若存在則**跳過** auto-release 並開 issue，改以 `/release` skill 手動發布，避免將其他變更包進 dependency-only release。
 
 ## 授權
 

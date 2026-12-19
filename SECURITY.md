@@ -20,7 +20,7 @@ It is not intended to be exposed directly to untrusted networks without addition
 
 This means:
 
-- a compromised container should not automatically gain access to host SSH or Git credentials
+- host SSH and Git credentials are not directly mounted by default; however, a compromised container with Docker socket access can use the host daemon to access host files
 - container-local credentials remain isolated from host-side credential stores
 - Docker socket access remains a high-trust capability and should only be enabled in environments you control
 
@@ -41,6 +41,7 @@ Set strong values for:
 
 - `OPENCODE_SERVER_PASSWORD`
 - `OPENCHAMBER_UI_PASSWORD`
+- `ADMIN_PASSWORD`
 
 Recommendations:
 
@@ -60,6 +61,9 @@ services:
   ai-dev:
     ports:
       - "127.0.0.1:${CHAMBER_V2_PORT:-8002}:3000"
+  ai-admin:
+    ports:
+      - "127.0.0.1:${ADMIN_V2_PORT:-8082}:8080"
 ```
 
 ### 3. Treat Docker socket access as privileged

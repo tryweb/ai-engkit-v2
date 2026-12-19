@@ -1,5 +1,7 @@
 # Dev test container resolution and Compose project isolation
 
+> **Historical V1 test setup.** The container names, Compose project, port variables, and test instructions below describe the V1 layout. This repository's V2 dev stack uses `ai-engkit-v2dev`, ports 8003/8083, and `.env.dev`; see [README](../../../README.md#development-and-testing) and the current test scripts.
+
 ## Context
 
 Dev integration tests must run against the `dev` Compose project only. An

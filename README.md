@@ -32,7 +32,7 @@ Before installing, have:
 
 ## Quick start
 
-On the Docker host, choose an installation directory separate from any V1 install. The installer writes its files in the **current directory**:
+For a fresh standalone install, choose a directory separate from any V1 install. The installer writes its files in the **current directory**:
 
 ```bash
 mkdir -p /opt/ai-engkit
@@ -40,9 +40,9 @@ cd /opt/ai-engkit
 curl -fsSL https://raw.githubusercontent.com/tryweb/ai-engkit-v2/main/install-v2.sh | bash
 ```
 
-On Alpine Linux, install missing prerequisites first with `apk add bash curl`; `make` enables the maintenance shortcuts below, and `jq` is needed for overlay upgrades. The installer checks system requirements, downloads the Compose file, env example, `upgrade-v2.sh`, and host `Makefile`, creates persistent volumes, and starts the services.
+On Alpine Linux, install missing prerequisites first with `apk add bash curl`; `make` enables the maintenance shortcuts below, and `jq` is needed for overlay upgrades. The installer checks system requirements, downloads the Compose file, env example, `upgrade-v2.sh`, and host `Makefile`, and starts the services; Docker creates the declared persistent volumes on first start.
 
-**Set all three passwords:** the example already sets `OPENCHAMBER_UI_PASSWORD=chamber` and `OPENCODE_SERVER_PASSWORD=devonly`, so a fresh install does **not** prompt for those values. It prompts for `ADMIN_PASSWORD` if unset. Before exposing the services, change the example passwords in `.env` and run `make up` (or `docker compose --env-file .env -f docker-compose.yml up -d --force-recreate`). The prompt reads from `/dev/tty`, so an interactive terminal is required when a password is missing.
+**Set all three passwords:** the example already sets `OPENCHAMBER_UI_PASSWORD=chamber` and `OPENCODE_SERVER_PASSWORD=devonly`, so a fresh install normally prompts only for `ADMIN_PASSWORD`. The installer also prompts for `OPENCHAMBER_UI_PASSWORD` if it is unset. Before exposing the services, change the example passwords in `.env` and run `make up` (or `docker compose --env-file .env -f docker-compose.yml up -d --force-recreate`). The prompt reads from `/dev/tty`, so an interactive terminal is required when a password is missing.
 
 After installation:
 
@@ -101,9 +101,9 @@ Upgrade with the same script the installer fetched (or pipe it directly):
 
 The upgrade script backs up the Compose file and `.env` into `backup_v2_<timestamp>/`, downloads the latest Compose configuration, merges newly introduced variables without overwriting custom values, pulls the image, recreates the services, waits for them to report running, and prunes old backups beyond `BACKUP_RETENTION` (default 5). The V2 line never shares state with V1 or the dev stack — the upgrade refuses to run outside a V2 install directory and warns on legacy V1 volumes.
 
-An explicit legacy `AI_ENGKIT_VERSION=v2` pin in `.env` is changed to `latest` after backup; an unset value follows the `:latest` default, and explicit release pins are preserved. A pin must exist in the image repository or the pull will fail. To avoid a shell variable overriding the saved setting, unset an exported `AI_ENGKIT_VERSION` before running the upgrade. Interpolated or duplicate version assignments are refused and must be resolved manually. Back up important volumes and verify the database snapshot independently before upgrading: the script may skip the snapshot if it cannot create it.
+An explicit legacy `AI_ENGKIT_VERSION=v2` pin in `.env` is changed to `latest` after backup; an unset value follows the `:latest` default. Explicit release pins for the new image repository are preserved; pins for the old image repository are migrated to `latest`. A pin must exist in the image repository or the pull will fail. To avoid a shell variable overriding the saved setting, unset an exported `AI_ENGKIT_VERSION` before running the upgrade. Interpolated or duplicate version assignments are refused and must be resolved manually. Back up important volumes and verify the database snapshot independently before upgrading: the script may skip the snapshot if it cannot create it.
 
-**Upgrading an old-repository install — fetch the script from THIS repository first.** An install created before the split (`docker-compose.v2.yml` + `.env.v2`, image `ghcr.io/tryweb/ai-engkit:<pin>`) cannot cross repositories on its own: the on-host old `./upgrade-v2.sh` self-updates only within the old repository, and the old Admin image's UI upgrade only fetches old-line assets. Run the `curl .../ai-engkit-v2/main/upgrade-v2.sh | bash` form above once; the new script backs up the legacy pair, converts it to the standard names, migrates any old-series pin to `latest`, and pulls `ghcr.io/tryweb/ai-engkit-v2:latest`. After that, `./upgrade-v2.sh` and the (new) Admin UI upgrade stay on this repository. A directory switched from V1 with `upgrade.sh --to-v2` is the dual layout — V1's `docker-compose.yml` + `.env` kept for rollback beside the V2 `.v2` pair — and is upgraded in place under its `.v2` names; the V1 pair is never read or written.
+**Upgrading an old-repository install — fetch the script from THIS repository first.** An install created before the split (`docker-compose.v2.yml` + `.env.v2`, image `ghcr.io/tryweb/ai-engkit:<pin>`) cannot cross repositories on its own: the on-host old `./upgrade-v2.sh` self-updates only within the old repository, and the old Admin image's UI upgrade only fetches old-line assets. Run the `curl .../ai-engkit-v2/main/upgrade-v2.sh | bash` form above once; the new script backs up the legacy pair, converts it to the standard names, migrates any old-series pin to `latest`, and pulls `ghcr.io/tryweb/ai-engkit-v2:latest`. After that, `./upgrade-v2.sh` and the (new) Admin UI upgrade stay on this repository. A directory previously switched from V1 with the V1 repository's `upgrade.sh --to-v2` uses a dual layout: V1's `docker-compose.yml` + `.env` are kept for rollback beside the V2 `.v2` pair. The V2 pair is upgraded in place under its `.v2` names; the V1 pair is not modified.
 
 The old new-repository `:v2` tag is not updated by future promotions; do not rely on it for updates. The separate V1 image repository is unaffected.
 
@@ -140,7 +140,7 @@ The install directory ships a `Makefile` that wraps the Compose invocations with
 cd /opt/ai-engkit
 make            # list all maintenance targets
 make ps         # container status
-make status     # chamber + admin health
+make status     # chamber + admin health on default ports 8002/8082
 make logs SVC=ai-admin   # follow logs (SVC=ai-dev for the workspace container)
 make up         # recreate after editing .env (restart alone does NOT re-read env)
 make upgrade    # formal upgrade (same as ./upgrade-v2.sh)
@@ -151,9 +151,11 @@ Requires GNU `make` on the host (`apk add make` on Alpine, `apt-get install -y m
 
 ## V1 and migration
 
-V1 is maintained in the separate [`tryweb/ai-engkit`](https://github.com/tryweb/ai-engkit) repository (OpenCode 1.x + `oh-my-openagent`, `:latest` channel). This repository is V2-only; `main` here is not the V1 branch. V1 and V2 use separate install directories, env files, ports, and Docker volumes.
+V1 is maintained in the separate [`tryweb/ai-engkit`](https://github.com/tryweb/ai-engkit) repository (OpenCode 1.x + `oh-my-openagent`, `:latest` channel). This repository is V2-only; `main` here is not the V1 branch. V1 and V2 use separate env files, ports, and Docker volumes; a dual-layout installation can retain both sets of Compose/env files in one directory.
 
-There is no in-place V1-to-V2 upgrade: install V2 separately, then migrate project files and intentionally reconfigure credentials/providers as appropriate. Keep the V1 installation until you have verified your V2 data and workflows; do not point V2 at V1 volumes.
+V2 does not reuse or migrate V1 data volumes. For a clean migration, install V2 separately, then migrate project files and intentionally reconfigure credentials/providers; keep the V1 installation until you have verified your V2 data and workflows.
+
+There is also a supported **installation-layout conversion**: the V1 repository's `upgrade.sh --to-v2` (not shipped here) adds a separate V2 Compose/env pair (`docker-compose.v2.yml` + `.env.v2`) alongside the V1 pair. The V2 `upgrade-v2.sh` can then upgrade that V2 pair in place. Alternatively, older pre-split V2 installs can be converted to this repository's standard filenames and image by following the instructions in [Upgrade and rollback](#upgrade-and-rollback). Neither path points V2 at V1 volumes or automatically migrates project files. The V1 conversion may copy or migrate selected provider credentials and settings; verify the resulting V2 state before removing V1.
 
 ## Configuration
 
@@ -214,7 +216,7 @@ The Admin Dashboard **Providers** page (`/providers`) edits `OPENCODE_PROVIDER` 
 |----------------|----------------------|---------|
 | `3000` | `${CHAMBER_V2_PORT:-8002}` | OpenChamber Web UI |
 | `3000` | `${CHAMBER_V2DEV_PORT:-8003}` | OpenChamber Web UI in development |
-| `4095` | internal | OpenCode service |
+| dynamically assigned | internal | OpenChamber-managed OpenCode API; an overlay can explicitly select a port |
 | `8080` | `${ADMIN_V2_PORT:-8082}` | Admin Dashboard |
 | `8080` | `${ADMIN_V2DEV_PORT:-8083}` | Admin Dashboard in development |
 

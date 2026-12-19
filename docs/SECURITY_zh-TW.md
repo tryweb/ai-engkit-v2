@@ -26,12 +26,12 @@ graph TB
 
     subgraph "容器 (Container) - devuser"
         C_DOCKER["/var/run/docker.sock<br/>(可存取)"]
-        C_SSH["~/.ssh/<br/>(named volume ssh-keys)"]
-        C_GIT["~/.gitconfig / ~/.git-credentials<br/>(named volume git-config)"]
-        C_GH["~/.config/gh/<br/>(named volume gh-config)"]
-        C_WS["workspace/"]
-        C_DATA["opencode-data/"]
-        C_CONFIG["opencode-config/"]
+        C_SSH["~/.ssh/<br/>(named volume ssh-keys-v2)"]
+        C_GIT["~/.gitconfig / ~/.git-credentials<br/>(named volume git-config-v2)"]
+        C_GH["~/.config/gh/<br/>(named volume gh-config-v2)"]
+        C_WS["workspace-v2"]
+        C_DATA["opencode-data-v2"]
+        C_CONFIG["opencode-config-v2"]
     end
 
     DOCKER -->|"掛載"| C_DOCKER
@@ -47,7 +47,7 @@ graph TB
     style C_GH fill:#e8f5e9
 ```
 
-> **設計重點**：容器內的 SSH 金鑰、git 認證、GitHub CLI 認證皆使用**獨立的 named volume**（`ssh-keys`、`git-config`、`gh-config`），由 `entrypoint.d/04-init-git-ssh.sh` 等腳本在首次啟動時建立空白檔案。**主機的認證資料完全不會被掛載進容器**，形成雙向隔離：容器被入侵時無法存取主機金鑰；主機的認證資料也不會暴露給容器內的程序。唯一跨邊界共享的是 Docker socket（必要的管理需求）。
+> **設計重點**：預設不會直接掛載主機 SSH、Git 或 GitHub CLI 認證；V2 使用獨立的 named volume（`ssh-keys-v2`、`git-config-v2`、`gh-config-v2`）。但 Docker socket 提供對主機 Docker daemon 的高權限存取，遭入侵的容器可能藉此取得主機檔案；這不是安全沙箱。Workspace 也可設定成主機 bind mount，Admin 另有主機設定檔掛載。
 
 ### 安全威脅模型
 
@@ -83,7 +83,7 @@ graph LR
 | 風險項目 | 嚴重性 | 可能性 | 風險等級 | 緩解措施 |
 |---------|--------|--------|---------|---------|
 | Docker socket 存取 | 高 | 中 | 🔴 高 | 僅在信任環境使用 |
-| SSH 金鑰存取 | 高 | 低 | 🟡 中 | 容器使用獨立 named volume `ssh-keys`（不掛載主機金鑰） |
+| SSH 金鑰存取 | 高 | 低 | 🟡 中 | 容器使用獨立 named volume `ssh-keys-v2`（預設不直接掛載主機金鑰） |
 | Git credential 洩漏 | 中 | 低 | 🟡 中 | 容器使用獨立 named volume（不與主機共用），降低雙向洩漏風險 |
 | 容器逃逸 | 高 | 低 | 🟡 中 | 使用官方映像 + 定期更新 |
 | 供應鏈攻擊 | 高 | 低 | 🟡 中 | 鎖定版本 + 漏洞掃描 |
@@ -95,30 +95,31 @@ graph LR
 
 | 路徑 | 掛載模式 | 說明 | 風險等級 |
 |------|----------|------|---------|
-| `/var/run/docker.sock` | 讀寫 | Docker API（唯一從主機掛載的資源） | 🔴 高 |
+| `/var/run/docker.sock` | 讀寫 | Docker API；可用於建立具主機存取權的容器 | 🔴 高 |
+| Workspace 與 Admin 設定檔 | 依 Compose 設定 | Workspace 可選主機路徑；Admin 掛載安裝目錄中的操作檔案 | 🔴 高 |
 
 ### 容器內獨立認證 volume（不從主機掛載）
 
 | Volume 名稱 | 容器路徑 | 對應的 symlink | 說明 | 風險等級（容器被入侵時） |
 |------|----------|------|---------|---------|
-| `ssh-keys` | `~/.ssh/` | — | SSH 金鑰 | 🔴 高 |
-| `git-config` | `~/.config/git/` | `~/.gitconfig`、`~/.git-credentials` | Git 認證資料 | 🔴 高 |
-| `gh-config` | `~/.config/gh/` | — | GitHub CLI 認證 | 🟡 中 |
+| `ssh-keys-v2` | `~/.ssh/` | — | SSH 金鑰 | 🔴 高 |
+| `git-config-v2` | `~/.config/git/` | `~/.gitconfig`、`~/.git-credentials` | Git 認證資料 | 🔴 高 |
+| `gh-config-v2` | `~/.config/gh/` | — | GitHub CLI 認證 | 🟡 中 |
 
 ### 容器內部資料卷
 
 ```mermaid
 graph TB
     subgraph "Docker Volumes（容器重啟後保留）"
-        VOL_DATA["opencode-data<br/>對話記錄、資料庫"]
-        VOL_CONFIG["opencode-config<br/>設定檔、插件"]
-        VOL_CACHE["opencode-cache<br/>模型快取"]
-        VOL_CHAMBER["openchamber-data<br/>主題、設定"]
-        VOL_WS["workspace<br/>專案檔案"]
+        VOL_DATA["opencode-data-v2<br/>對話記錄、資料庫"]
+        VOL_CONFIG["opencode-config-v2<br/>設定檔、插件"]
+        VOL_CACHE["opencode-cache-v2<br/>模型快取"]
+        VOL_CHAMBER["openchamber-data-v2<br/>主題、設定"]
+        VOL_WS["workspace-v2<br/>專案檔案"]
     end
 
     subgraph "主機目錄（若使用 bind mount）"
-        HOST_WS["./workspace<br/>或自訂路徑"]
+        HOST_WS["自訂絕對路徑"]
     end
 
     HOST_WS -.->|"可選"| VOL_WS
@@ -133,11 +134,11 @@ graph TB
 ### 1. 密碼設定
 
 ```bash
-# 修改預設密碼
-cat > .env << 'EOF'
-OPENCODE_SERVER_PASSWORD=您的強密碼
-OPENCHAMBER_UI_PASSWORD=您的強密碼
-EOF
+# 在既有 .env 中修改，而不是覆寫整個檔案：
+# OPENCODE_SERVER_PASSWORD=您的強密碼
+# OPENCHAMBER_UI_PASSWORD=您的強密碼
+# ADMIN_PASSWORD=您的強密碼
+# 儲存後執行 make up，讓 Compose 重新讀取設定。
 ```
 
 **密碼要求：**
@@ -153,8 +154,10 @@ services:
   ai-dev:
     # 移除不必要的埠號對外暴露
     ports:
-      - "127.0.0.1:${CHAMBER_PORT:-8000}:3000"  # 僅本機存取
-      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"  # 僅本機存取
+      - "127.0.0.1:${CHAMBER_V2_PORT:-8002}:3000"  # 僅本機存取
+  ai-admin:
+    ports:
+      - "127.0.0.1:${ADMIN_V2_PORT:-8082}:8080"  # 僅本機存取
 ```
 
 ### 3. SSH 金鑰管理
@@ -184,11 +187,11 @@ flowchart LR
 
 ```bash
 # 檢查容器權限
-docker inspect ai-dev --format '{{.HostConfig.Privileged}}'
+docker inspect ai-engkit-v2 --format '{{.HostConfig.Privileged}}'
 # 應該輸出 false
 
 # 檢查能力設定
-docker inspect ai-dev --format '{{.HostConfig.CapAdd}}'
+docker inspect ai-engkit-v2 --format '{{.HostConfig.CapAdd}}'
 # 應該是空的或最小化
 ```
 
@@ -243,6 +246,7 @@ sequenceDiagram
 
 - [ ] 變更 `OPENCODE_SERVER_PASSWORD` 預設值
 - [ ] 變更 `OPENCHAMBER_UI_PASSWORD` 預設值
+- [ ] 設定強健的 `ADMIN_PASSWORD`
 - [ ] 確認不需要 SSH 金鑰時，移除相關掛載
 - [ ] 評估是否需要 Docker socket 存取
 - [ ] 設定防火牆限制存取來源
@@ -271,9 +275,9 @@ sequenceDiagram
 所有可執行元件的版本都是 **`Dockerfile` 的 `ARG` 宣告** 為唯一來源（single source of truth）：
 
 - `DOCKER_VERSION` / `COMPOSE_VERSION` / `BUILDX_VERSION`
-- `OPENCODE_VERSION` / `OPENCHAMBER_VERSION` / `GLAB_VERSION` / `GH_VERSION` / `MARKSMAN_VERSION`
+- `OPENCODE_CLI_VERSION` / `OPENCHAMBER_VERSION` / `GLAB_VERSION` / `GH_VERSION` / `MARKSMAN_VERSION`
 - `PLAYWRIGHT_VERSION` / `PLAYWRIGHT_MCP_VERSION`
-- `OH_MY_OPENAGENT_VERSION`（runtime 追蹤 latest）
+- V2 不載入 `oh-my-openagent`，也沒有 `OH_MY_OPENAGENT_VERSION` pin
 - `UPGRADE_PACKAGES=true`（build 時 `apt-get upgrade`）
 
 > 本文件**不再**硬編碼版本表 — 任何列出特定版本號的段落都會在 CI 升版後過時。
@@ -330,7 +334,7 @@ curl -s https://api.github.com/repos/docker/compose/releases/latest | jq -r '.ta
 apt-get update && apt-get list --upgradable
 
 # 執行漏洞掃描
-grype ai-engkit:latest
+grype ghcr.io/tryweb/ai-engkit-v2:latest
 ```
 
 ### 上游阻擋弱點（Deferred Vulnerabilities）
@@ -345,7 +349,7 @@ grype ai-engkit:latest
 
 ### 待處理事項
 
-技術債務、安全改進、功能請求統一在 [GitHub Issues](https://github.com/tryweb/ai-engkit/issues) 追蹤與管理。
+技術債務、安全改進、功能請求統一在 [GitHub Issues](https://github.com/tryweb/ai-engkit-v2/issues) 追蹤與管理；安全漏洞請依上方流程私下回報，不要公開張貼。
 
 ---
 

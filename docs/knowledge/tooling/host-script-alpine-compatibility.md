@@ -1,5 +1,7 @@
 # Host Script Alpine Linux Compatibility
 
+> **Historical V1 investigation.** The `install.sh` and `upgrade.sh` examples below refer to the separate V1 repository. This V2 repository uses `install-v2.sh` and `upgrade-v2.sh`; check those scripts and the [current setup instructions](../../../README.md#quick-start) rather than assuming the historical test results apply unchanged.
+
 ## Context
 
 `install.sh` and `upgrade.sh` are **host-side scripts** that run directly on the user's machine (not inside the container). Users may run these on Alpine Linux, Ubuntu, or Debian hosts.

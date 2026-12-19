@@ -1,5 +1,7 @@
 # DB Maintenance Rollback Runbook: Volume Restore from Run Backup
 
+> **Historical runbook evidence (V1 / pre-split V2).** Backup paths, service names, and commands are specific to the recorded deployment and are not current instructions by default; verify against the [README](../../../README.md) and current maintenance implementation before restoring data.
+
 ## Context
 
 Each maintenance run creates a compressed volume backup (`maintenance-<timestamp>/opencode.db.gz`) verified with `gzip -t` before any delete. If post-run verification fails, the operator restores the volume from that backup. The backup is the only rollback for destructive deletes (e.g., >30d removed 4346/6500 sessions in the production drill).

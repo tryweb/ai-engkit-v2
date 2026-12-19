@@ -1,5 +1,7 @@
 # Fresh-Install E2E Evidence (install-v2.sh on Bare Host)
 
+> **Historical V2 verification evidence (2026-12-08).** This records one host, script, and image state at that date; it is not a current installation guide. Use the [README](../../../README.md) and current installer/source for present-day instructions.
+
 ## Context
 
 GA gate for v2: prove a bare host goes from zero to a working V2 production

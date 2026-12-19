@@ -1,5 +1,7 @@
 # CodeGraph + OMO Integration in ai-engkit
 
+> **Historical V1 investigation.** V2 does not load the OMO plugin; the registration and version observations below are not current V2 runtime guidance. See [Tooling](../../TOOLING.md) for the V2 integrations.
+
 ## Context
 
 ai-engkit 同時搭載兩套 CodeGraph MCP 註冊機制：

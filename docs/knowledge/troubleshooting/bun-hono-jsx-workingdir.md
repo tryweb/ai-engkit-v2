@@ -1,5 +1,7 @@
 # Bun + Hono JSX Renders `[object Object]` When `working_dir` Is Missing
 
+> **Historical implementation incident.** The container paths and configuration shown below are from the recorded environment and may not match current V2; consult the [README](../../../README.md) and current admin build/runtime setup first.
+
 ## Context
 
 Admin dashboard in ai-engkit uses Hono JSX (`hono/jsx`) to render HTML views via `c.html()`. The admin server runs inside a Docker container via `docker compose`, started with `bun run /opt/admin/server.ts`. JSX configuration is in `/opt/admin/tsconfig.json`:

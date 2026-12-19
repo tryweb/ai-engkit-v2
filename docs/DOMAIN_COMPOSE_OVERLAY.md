@@ -81,9 +81,12 @@ before any recreate. A failure leaves the running deployment unchanged.
 
 The confirmed OpenCode runtime configuration names are `OPENCHAMBER_OPENCODE_PORT`
 (or `OPENCODE_PORT`) for the managed OpenCode port and `OPENCHAMBER_OPENCODE_HOSTNAME`
-for its bind hostname (default `127.0.0.1`). The OpenCode API listens on `4095`
-by default. `OPENCODE_HOST` is **not** a listen address — it points the runtime at
-an external OpenCode URL and must not be used to expose the local API.
+for its bind hostname (default `127.0.0.1`). Without an explicit port,
+OpenChamber selects an available internal port; the example below explicitly
+sets `4095` so the worker has a stable address. `OPENCODE_HOST` is **not** a
+listen address — it points the runtime at an external OpenCode URL and must not
+be used to expose the local API. Binding to `0.0.0.0` makes the API reachable
+from attached networks; restrict those networks and protect its credentials.
 
 `/opt/ai-engkit/extensions/ep-design.yml`:
 

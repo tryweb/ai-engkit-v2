@@ -36,6 +36,10 @@ The V2 plugins are emitted as self-contained bundles before the cache is removed
 
 ## Gate Scope vs Security Tab (verified with gh, 2026-10-09)
 
+> **Historical pre-split observation.** The repository and trial-branch query
+> below identify the original evidence only. For current alerts, use
+> `tryweb/ai-engkit-v2` and its current `main` ref.
+
 The release gate and the Security tab report different things, so a green scan
 can coexist with a Security tab that is not clean:
 

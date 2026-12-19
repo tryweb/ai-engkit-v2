@@ -370,8 +370,8 @@ docker compose --env-file .env -f docker-compose.yml restart ai-dev
 # Confirm password settings
 docker exec ai-engkit-v2 env | grep OPENCHAMBER_UI_PASSWORD
 
-# Reset password (then recreate so the container picks it up)
-echo "OPENCHAMBER_UI_PASSWORD=[REDACTED:API key param]" >> .env
+# Reset password: edit the existing OPENCHAMBER_UI_PASSWORD in .env,
+# then recreate so the container picks it up.
 docker compose --env-file .env -f docker-compose.yml up -d --force-recreate
 # service name, not container name, for compose subcommands:
 # docker compose --env-file .env -f docker-compose.yml restart ai-dev
@@ -415,8 +415,9 @@ graph LR
 ```
 
 ```bash
-# Check health status
-curl http://localhost:${CHAMBER_V2_PORT:-8002}/health | jq .
+# Check the UI response and Admin health (adjust ports if changed in .env)
+curl -f http://localhost:8002/ -o /dev/null
+curl -f http://localhost:8082/healthz
 
 # View container logs
 docker compose --env-file .env -f docker-compose.yml logs --tail 50 ai-dev
@@ -436,11 +437,11 @@ graph TD
     B --> E["Overall system"]
 
     C --> F["Check container<br/>CPU and memory"]
-    D --> G["Check Ollama<br/>GPU/model"]
+    D --> G["Check provider<br/>and model"]
     E --> H["Check Docker<br/>resource limits"]
 
     F --> I["docker stats"]
-    G --> J["nvidia-smi<br/>(if GPU is present)"]
+    G --> J["Check provider status<br/>and local GPU if used"]
     H --> K["docker system df"]
 
     style A fill:#ffcccc
@@ -632,7 +633,7 @@ ps aux
 
 # Check networking
 netstat -tlnp
-curl localhost:3000/health
+curl -f localhost:3000/ -o /dev/null
 
 # Check the filesystem
 ls -la ~/.config/

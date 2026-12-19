@@ -7,7 +7,7 @@ ai-admin's original Env Editor (`/env`) provides a single interface for editing 
 Three credentials are managed:
 - `ADMIN_PASSWORD` — Admin dashboard login; read by `auth.ts` via `readEnvFile()` on every request
 - `OPENCHAMBER_UI_PASSWORD` — OpenChamber Web UI login; consumed by OpenChamber process at startup via `process.env`
-- `OPENCODE_SERVER_PASSWORD` — OpenCode API Basic Auth; consumed by OpenCode server at startup via `process.env`; port 4095 not exposed externally in standard ai-engkit deployment
+- `OPENCODE_SERVER_PASSWORD` — OpenCode API Basic Auth; consumed by OpenCode server at startup via `process.env`; the managed API port is dynamically assigned and not published externally in the standard V2 deployment
 
 ## Problem
 

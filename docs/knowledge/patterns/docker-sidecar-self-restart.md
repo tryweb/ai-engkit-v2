@@ -1,5 +1,7 @@
 # Docker Sidecar Self-Restart Pattern
 
+> **Historical implementation record (V1 / pre-split V2).** The route and Compose examples below are evidence of the implementation at capture time, not current instructions; verify against the [README](../../../README.md) and current restart implementation.
+
 ## Context
 
 ai-admin is a Docker sidecar container that manages the ai-dev container. After an upgrade, ai-dev is recreated with the new image, but ai-admin stays on the old version. Users need to restart ai-admin from the dashboard to sync versions.

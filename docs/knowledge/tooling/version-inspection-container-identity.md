@@ -1,5 +1,7 @@
 # Version inspection: resolve container identity and the pin baseline before comparing
 
+> **Historical host-layout snapshot.** The listed stacks, ports, paths, and pin values are observations from the dated inspection, not current inventory or commands to reuse blindly. See the [README](../../../README.md) and current compose files.
+
 ## Context
 
 One host runs several co-existing ai-engkit stacks, each with its own image

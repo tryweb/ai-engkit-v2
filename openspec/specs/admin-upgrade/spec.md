@@ -6,12 +6,17 @@ Defines upgrade-time safeguards that preserve OpenChamber project registrations 
 
 ### Requirement: Upgrade snapshots OpenChamber registration state
 
-Before recreating containers, every upgrade path SHALL copy the OpenChamber `settings.json` from the `openchamber-data` volume into the pre-upgrade backup directory used by that path — `backups/pre-<timestamp>/` for the admin UI path, `backup_<TIMESTAMP>/` for the host `upgrade.sh` path — before any container is recreated. The snapshot SHALL preserve the full `projects` array content of the file at snapshot time. When a domain Compose overlay is configured, the backup SHALL also preserve the upstream base reference/content and the overlay reference/content needed to reconstruct the effective Compose configuration.
+Before recreating containers, every upgrade path SHALL attempt to copy the OpenChamber `settings.json` from the `openchamber-data-v2` volume into the pre-upgrade backup directory used by that path — `backups-v2/pre-<timestamp>/` on the host for the Admin UI path, `backup_v2_<timestamp>/` for the host `upgrade-v2.sh` path. If available, the snapshot preserves the full `projects` array; a missing or unavailable file may be skipped. When a domain Compose overlay is configured, the backup SHALL also preserve the upstream base reference/content and the overlay reference/content needed to reconstruct the effective Compose configuration.
 
 #### Scenario: Snapshot created before containers are recreated
 
-- **WHEN** an upgrade runs and the OpenChamber `settings.json` exists
+- **WHEN** an upgrade runs and the OpenChamber `settings.json` can be copied successfully
 - **THEN** a copy of the file containing the current `projects` entries is written to that path's pre-upgrade backup directory before any container is recreated
+
+#### Scenario: Snapshot is unavailable
+
+- **WHEN** the settings file is missing or cannot be copied
+- **THEN** the snapshot may be skipped, and the upgrade does not claim that a settings snapshot was saved
 
 #### Scenario: Overlay configuration is included in the backup
 
@@ -20,8 +25,8 @@ Before recreating containers, every upgrade path SHALL copy the OpenChamber `set
 
 #### Scenario: Snapshot retains the pre-upgrade project list
 
-- **WHEN** the pre-upgrade registration list contains N projects and the upgrade completes
-- **THEN** the snapshot file in `backups/pre-<timestamp>/` still contains exactly those N pre-upgrade project entries
+- **WHEN** the pre-upgrade registration list contains N projects and its snapshot succeeds
+- **THEN** the snapshot file in that path's backup directory contains exactly those N pre-upgrade project entries
 
 ### Requirement: Upgrade reconciles missing OpenChamber project registrations
 
@@ -58,7 +63,7 @@ When an upgrade is run through the admin UI, the post-upgrade result SHALL indic
 
 ### Requirement: Snapshots follow the existing backup retention policy
 
-The pre-upgrade OpenChamber registration snapshots SHALL be subject to the same retention cleanup as the other pre-upgrade backup directories controlled by `BACKUP_RETENTION` (`pre-*` for the admin path, `backup_*` for the host path). Overlay-related base and reference/content backup data SHALL be retained and pruned with the same backup directory.
+The pre-upgrade OpenChamber registration snapshots SHALL be subject to the same retention cleanup as the other pre-upgrade backup directories controlled by `BACKUP_RETENTION` (`pre-*` for the admin path, `backup_v2_*` for the host path). Overlay-related base and reference/content backup data SHALL be retained and pruned with the same backup directory.
 
 #### Scenario: Old registration snapshots are cleaned up with other backups
 
@@ -140,14 +145,14 @@ The Admin upgrade status and outcome SHALL indicate whether a local overlay is a
 
 ### Requirement: Host upgrade path does not silently discard a configured overlay
 
-The host `upgrade.sh` path SHALL apply the same validated single-overlay workflow for configured overlays so existing installations can bootstrap the overlay-aware Admin image. It SHALL stage the target base, validate the overlay-only and merged configurations, verify the target base exposes the required overlay mounts, back up the previous effective inputs, and recreate `ai-admin` and `ai-dev` with base plus overlay. It SHALL stop before replacing the active base when any prerequisite or validation fails.
+The host `upgrade-v2.sh` path SHALL apply the same validated single-overlay workflow for configured overlays so existing installations can bootstrap the overlay-aware Admin image. It SHALL stage the target base, validate the overlay-only and merged configurations, verify the target base exposes the required overlay mounts, back up the previous effective inputs, and recreate `ai-admin` and `ai-dev` with base plus overlay. It SHALL stop before replacing the active base when any prerequisite or validation fails.
 
 #### Scenario: Host upgrade bootstraps an existing overlay installation
 
-- **WHEN** `upgrade.sh` detects a valid configured overlay and the target base exposes the required overlay mounts
+- **WHEN** `upgrade-v2.sh` detects a valid configured overlay and the target base exposes the required overlay mounts
 - **THEN** it replaces the active base only after validation and recreates `ai-admin` and `ai-dev` with the effective base-plus-overlay configuration
 
 #### Scenario: Host upgrade refuses unsafe overwrite
 
-- **WHEN** `upgrade.sh` detects an invalid overlay, missing validator, or target base without the required overlay mounts
+- **WHEN** `upgrade-v2.sh` detects an invalid overlay, missing validator, or target base without the required overlay mounts
 - **THEN** it exits before replacing the active base file and reports the prerequisite failure

@@ -1,5 +1,7 @@
 # Bind mount .env ownership mismatch 導致 Admin Env Save 失敗 (EACCES)
 
+> **Historical V1 / pre-split V2 incident record.** The compose paths, service names, and workaround examples describe the incident-era layout; check the [README](../../../README.md) and current deployment/config-save implementation before applying them.
+
 ## Context
 
 Production 部署使用 `docker-compose.yml` 啟動兩個容器（ai-dev, ai-admin）。

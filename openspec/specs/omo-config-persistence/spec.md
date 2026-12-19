@@ -1,5 +1,9 @@
 # OMO config persistence
 
+> **Historical V1-only specification.** This describes the retired OMO runtime and
+> its V1 configuration volume. V2 uses OpenCode routing configuration and does not
+> start OMO; retain this spec only as historical behavior.
+
 ## Purpose
 
 Ensure OMO's unified configuration remains durable and writable across AI-EngKit container recreation.

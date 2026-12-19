@@ -1,5 +1,7 @@
 # Admin Container Self-Destruct on Compose Recreate
 
+> **Historical V1 / pre-split V2 incident record.** Container names, image references, and code excerpts describe the incident-era implementation; verify the [README](../../../README.md) and current restart/version routes before using these examples.
+
 ## Context
 
 The AI-EngKit admin container (`ai-engkit-admin`) has a "↻ Restart" button that recreates the container with the latest image from `ghcr.io/tryweb/ai-engkit:latest`. The challenge is that the admin server (Bun process) needs to execute a `docker compose up -d --force-recreate` command that ultimately kills its own process — a self-destruct problem.

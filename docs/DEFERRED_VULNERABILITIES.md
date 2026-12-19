@@ -26,6 +26,8 @@
 
 ## Resolved
 
+下列 alert 編號是拆分前 V1 儲存庫的歷史紀錄，不一定對應 V2 儲存庫中的同號 alert。
+
 | Alert | CVE | 套件 | 版本 | 來源 | 嚴重度 | Dismiss 日期 | Resolved 日期 | 解除條件 |
 |---|---|---|---|---|---|---|---|---|
 | 5126 | CVE-2026-55999 | xserver-common | apt | ubuntu:24.04 | high | 2026-08-05 | 2026-08-20 | 永久接受——headless container 無 X server 執行 |
@@ -44,7 +46,7 @@ Grype 掃描，上游修復後 alert 會自動轉為 `fixed`：
 
 ```bash
 # 對 Active 區段每條 alert 查目前狀態
-gh api repos/tryweb/ai-engkit/code-scanning/alerts/<ALERT_NUMBER> --jq '.state'
+gh api repos/tryweb/ai-engkit-v2/code-scanning/alerts/<ALERT_NUMBER> --jq '.state'
 # fixed   → 上游已修，掃描不再報 → 移入 Resolved 區段
 # open    → 重新出現在掃描結果 → 重新評估（可能是誤判或需緩解）
 # dismissed → 仍等上游，保持 Active

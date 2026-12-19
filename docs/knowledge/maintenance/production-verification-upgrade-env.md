@@ -1,5 +1,7 @@
 # Production Verification Plan: Upgrade & Env Editor
 
+> **Historical V1 verification plan — do not execute against V2.** Its image, ports, environment variables, API expectations, and destructive test steps have not been validated for this V2-only repository. Use the current [README](../../../README.md), V2 tests, and Admin implementation instead.
+
 ## Scope
 
 Verify the Upgrade pipeline and Environment Variable editor in a **production**

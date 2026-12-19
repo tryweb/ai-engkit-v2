@@ -9,11 +9,11 @@ The system SHALL expose PUT /api/agent-models accepting `{changes: [{agent: stri
 
 #### Scenario: Batch with three agents succeeds with one restart
 - **WHEN** an admin submits changes for explore, librarian and metis each with one valid catalog model
-- **THEN** the system writes all three to ~/.omo/omo.jsonc in one shell invocation, restarts managed OpenCode once, verifies live readiness/configuration for each, and returns successful results without inference requests
+- **THEN** the system writes all three to `~/.config/opencode/routing.json` in one operation, restarts managed OpenCode once, verifies live readiness/configuration for each, and returns successful results without inference requests
 
 #### Scenario: Batch rejects invalid catalog model without writing
 - **WHEN** a batch contains a model not in the active catalog
-- **THEN** the system rejects the entire batch with 400 and does not modify ~/.omo/omo.jsonc
+- **THEN** the system rejects the entire batch with 400 and does not modify `~/.config/opencode/routing.json`
 
 #### Scenario: Batch with empty changes is no-op
 - **WHEN** an admin submits an empty changes array
