@@ -125,6 +125,14 @@ bash test/test-check-versions.sh
 # May be unreliable on the DooD dev host (see the dood-image-build-stalls note);
 # when it cannot run locally, CI builds the image on the runner instead.
 docker compose --env-file .env.dev -f docker-compose.dev.yml build ai-dev
+# NOTE (stale-stack caveat): `compose build` only retags the image; running
+# containers keep the old image until recreated. cell1 asserts the Dockerfile
+# CLI version inside the RUNNING container, so it fails locally whenever the
+# stack predates the bump. Never recreate ai-engkit-v2dev to satisfy it if an
+# agent session runs inside it (recreation kills the session) — CI's fresh
+# stack (test-v2 job) is authoritative for cell1. Optionally probe an
+# isolated candidate container built from the new image with cell1-equivalent
+# checks (versions, baked/deployed plugins, plugin load) instead.
 
 # === 2. V2 integration cells + admin HTTP smoke (CI test-v2) ===
 # Needs the stack from step 1. test-v2.sh falls back to the bridge gateway
@@ -394,24 +402,29 @@ if insert_point >= 0:
 else:
     content = '## [Unreleased]\n\n\n' + new_section + '\n' + content
 
-# 8. Rebuild version links
+# 8. Update version links surgically — do NOT rebuild them from headings:
+#    some released versions (e.g. 2.1.2, 2.1.3) have a link but no
+#    `## [x.y.z] - date` heading, so a heading-derived rebuild drops them
+#    and churns the whole footer. Keep every existing link verbatim; only
+#    retarget [Unreleased] and insert the new version's link after it.
 versions = re.findall(r'^## \[(\d+\.\d+\.\d+)\] - ', content, re.MULTILINE)
+existing_links = re.findall(r'^\[(?:Unreleased|\d+\.\d+\.\d+)\]: https://github\.com[^\n]*', content, re.MULTILINE)
 links = []
 if versions:
-    links.append(f'[Unreleased]: {repo}/compare/v{versions[0]}...HEAD')
-    prev = None
-    for v in reversed(versions):
-        if prev is None:
-            links.append(f'[{v}]: {repo}/releases/tag/v{v}')
-        else:
-            links.append(f'[{v}]: {repo}/compare/v{prev}...v{v}')
-        prev = v
+    new_v = versions[0]
+    prev_v = versions[1] if len(versions) > 1 else None
+    links.append(f'[Unreleased]: {repo}/compare/v{new_v}...HEAD')
+    if prev_v:
+        links.append(f'[{new_v}]: {repo}/compare/v{prev_v}...v{new_v}')
+    links.extend(line for line in existing_links if not line.startswith('[Unreleased]:'))
 
-# 9. Strip old links, preserve format footer
+# 9. Strip old links, preserve format footer (including any prose between
+#    the ## Format heading and the first link line)
 fmt_marker = '\n---\n\n## Format'
 if fmt_marker in content:
-    body_part, _ = content.split(fmt_marker, 1)
-    content = body_part.rstrip() + fmt_marker
+    body_part, rest = content.split(fmt_marker, 1)
+    fmt_prose = re.split(r'\n\[(?:Unreleased|\d+\.\d+\.\d+)\]: ', rest, maxsplit=1)[0]
+    content = body_part.rstrip() + fmt_marker + fmt_prose.rstrip()
 else:
     content = re.sub(
         r'\n*\[(?:Unreleased|\d+\.\d+\.\d+)\]: https://github\.com[^\n]*',
@@ -466,16 +479,19 @@ Active rows whose resolution condition is already met — resolve them first.
 
 ### 6. Confirm with User
 
-Present the calculated version and generated release notes. Ask for confirmation before proceeding.
+Present the calculated version and generated release notes. Ask for confirmation before proceeding. If the user specifies the next version verbatim (e.g. `v2.2.4`), use it as-is — the calculation above is advisory (the v2.2.x series ships `feat:` commits as patch bumps).
 
 ### 7. Tag and Push
 
-The V2 line's publish branch is **`v2`** (CI triggers on `branches: ['v2']` and
-`tags: ['v2.*']`) — **not** `main`. Push the branch you are releasing from:
+The V2 line publishes from **`main`** (ci.yml triggers on `branches: ['main']`
+and `tags: ['v2.*']`; the `push-v2` job runs on main pushes and `v2.*` tags,
+the `release-v2` job only on `v2.*` tags). The `origin/v2` branch is stale
+(frozen at the v2.1.7 era) — never push it. Tag from `main` HEAD (the
+CHANGELOG commit from step 5.2), as the v2.2.x series does:
 
 ```bash
 git tag -a v{VERSION} -m "Release v{VERSION}"
-git push origin v2
+git push origin main
 git push origin v{VERSION}
 ```
 
@@ -511,4 +527,4 @@ After push, inform the user:
   always pass `--env-file .env.dev`); the V1 helpers
   (`run-tests.sh`, `test-admin.sh`, `test-admin-ui.sh`)
   do not apply. Do not set `OMO_ENABLED`; the V2 Admin has no legacy mode.
-- **Publish branch is `v2`**, not `main`.
+- **Publish from `main`** (CI triggers on `branches: [main]` + `tags: ['v2.*']`): tag `v2.x.y` from `main` and push `main` + the tag. The `v2` branch is stale (frozen at v2.1.7) — never push it.
