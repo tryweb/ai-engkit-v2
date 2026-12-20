@@ -78,7 +78,7 @@ requires, read from the `packageManager` field (`"bun@X.Y.Z"`) of
 - Local: `check-versions.sh` derives the target from the `OPENCHAMBER_VERSION`
   pinned in `Dockerfile`, so the Bun requirement must be rechecked whenever
   OpenChamber changes.
-- CI: `dependency-update.yml` expects exactly 15 pinned ARGs and derives the
+- CI: `dependency-update.yml` expects exactly 14 pinned ARGs (as of the 2026-12-20 audit; the retired OMO pin is no longer counted) and derives the
   Bun target from the candidate OpenChamber version when both pins update in
   the same run (pinned version as fallback).
 - Drift is exact-equality: pinned ahead OR behind the required version both
@@ -206,8 +206,8 @@ Two gaps closed:
   matches runtime pin" assertion; CI workflow YAML parsed cleanly with the new
   schema-sync step.
 - `.github/workflows/dependency-update.yml` parsed successfully after its pin
-  count changed from 11 to 12; the workflow now expects 15 pinned ARGs with
-  `BUN_VERSION` registered.
+  count changed from 11 to 12; the workflow then expected 15 pinned ARGs with
+  `BUN_VERSION` registered (14 as of the 2026-12-20 audit).
 - Release CHANGELOG script tested: creates version section, inserts
   `### Changed` block, rebuilds links correctly.
 - OPENCODE_PROVIDER verified end-to-end: image build, container start,

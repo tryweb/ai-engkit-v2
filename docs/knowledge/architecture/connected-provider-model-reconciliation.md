@@ -1,5 +1,17 @@
 # Connected-Provider Model Reconciliation
 
+> **Update (audited 2026-12-20):** the OMO-specific parts below (`omo.jsonc`
+> rewriting, snapshot restore across OMO/native writes, and the
+> OpenCode 1.18.21 evidence) describe the retired V1 runtime; V2 loads no
+> OMO plugin. The current reconciler is the TypeScript implementation in
+> `src/admin/lib/agent-model-reconciler.ts`, invoked at startup through the
+> trigger-only adapter `scripts/reconcile-agent-models.sh`, and it writes
+> native configuration (`routing.json` chains plus `opencode.json` agent
+> models). The connected-catalog intersection principle below remains
+> current; for V2 verification semantics see
+> `docs/knowledge/troubleshooting/v2-agent-model-verification-scope.md`
+> and `docs/knowledge/patterns/native-agent-model-override-bridge.md`.
+
 ## Context
 
 Agent model reconciliation runs during the ai-dev container startup sequence after `openchamber serve` starts the managed OpenCode server. The reconciler must choose models that the current environment can actually serve, while still assigning different capabilities to reasoning, exploration, and general agents.

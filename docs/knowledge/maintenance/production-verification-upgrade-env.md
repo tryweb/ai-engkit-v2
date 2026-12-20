@@ -1,6 +1,6 @@
 # Production Verification Plan: Upgrade & Env Editor
 
-> **Historical V1 verification plan — do not execute against V2.** Its image, ports, environment variables, API expectations, and destructive test steps have not been validated for this V2-only repository. Use the current [README](../../../README.md), V2 tests, and Admin implementation instead.
+> **Historical V1 verification plan — do not execute against V2.** Its image, ports, environment variables, API expectations, and destructive test steps have not been validated for this V2-only repository. Use the current [README](../../../README.md), V2 tests, and Admin implementation instead. The current V2 production procedure is `docs/knowledge/patterns/v2-post-upgrade-verification.md`. Note in particular that §1.4's invalid-port expectation no longer matches the code: `PUT /api/env/:key` validates only string values and `OPENCODE_PROVIDER` JSON, so an invalid port write would succeed and persist.
 
 ## Scope
 

@@ -11,6 +11,19 @@ ai-engkit has **two independent upgrade paths** that must be checked separately 
 
 Adding a new **directory bind mount** (e.g. `./admin-data:/opt/ai-engkit/admin-data:rw`) to a service therefore has different blast radius per path.
 
+> **Current V2 names (audited 2026-12-20):** the host scripts are
+> `install-v2.sh` / `upgrade-v2.sh`, and the host state directory is
+> `admin-data-v2/` (bind-mounted at `/opt/ai-engkit/admin-data`).
+> The `ensure_provider_state()` legacy-migration snippet in step 1 below is
+> retired V1 logic (`install.sh` / `upgrade.sh`): current
+> `install-v2.sh` `prepare_volumes()` only seeds missing files
+> (`admin-data-v2/upgrade-base.yml`, `admin-data-v2/provider-keys.json`)
+> with `chown 1000:1000` / `chmod 700` / `chmod 600`, and `upgrade-v2.sh`
+> `verify_bind_sources()` fails loudly when a required file-level bind
+> source is missing instead of creating provider state. The directory-mount
+> rationale, the EBUSY failure mode, and the per-path blast radius below
+> remain current.
+
 ## Problem
 
 A bind mount whose host source directory does not exist is auto-created by the Docker daemon. The provider registry uses a directory mount because its writer persists through a temp file followed by `renameSync()`; a single-file bind mount cannot be replaced by `rename()` and fails with `EBUSY`.

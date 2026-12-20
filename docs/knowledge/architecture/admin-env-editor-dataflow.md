@@ -63,10 +63,29 @@ volumes:
 
 ## Evidence
 
-- Production compose mounts: `docker-compose.yml` lines 38-42
+- Production compose mounts: `ai-admin` volumes in `docker-compose.yml` (`.env`, `compose.yml`, `admin-data-v2`, `backups-v2`)
 - Dev startup command: `docker-compose.dev.yml` `command:` field
 - Restart endpoint: `src/admin/routes/env.ts`
 - Env file read/write: `src/admin/lib/env.ts`
+
+## Update: Overlay-Aware Restart (audited 2026-12-20)
+
+The restart diagram above predates domain overlays. Current
+`restartAiDev()` (`src/admin/lib/restart-ai-dev.ts`) decides as follows:
+
+- The compose path applies when `/opt/ai-engkit/compose.yml` exists **or**
+  a compose overlay is active in `.env`. An invalid overlay state fails
+  closed during resolution — there is no silent fallback to a plain
+  container restart.
+- The effective base(+overlay) compose is resolved and validated
+  (`resolveValidatedEffectiveCompose` in `src/admin/lib/compose-overlay.ts`)
+  and the recreate runs with `--env-file` set to `resolveEnvPath()`
+  (`/opt/ai-engkit/.env`) and action `up -d --force-recreate ai-dev`,
+  with a 120s timeout.
+- The historical direct `docker restart` path remains only when neither a
+  compose file nor an overlay is present (dev/DooD without compose input).
+
+The production/dev table and the no-DELETE behavior above are unchanged.
 
 ## Related Files
 
