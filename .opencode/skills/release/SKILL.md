@@ -248,7 +248,7 @@ if [ -n "$LAST_TAG" ]; then
     "DOCKER_VERSION:Docker Engine" \
     "COMPOSE_VERSION:Docker Compose" \
     "BUILDX_VERSION:Docker Buildx" \
-    "OPENCODE_VERSION:OpenCode" \
+    "OPENCODE_CLI_VERSION:OpenCode" \
     "OPENCHAMBER_VERSION:OpenChamber" \
     "PLAYWRIGHT_VERSION:Playwright" \
     "PLAYWRIGHT_MCP_VERSION:@playwright/mcp" \

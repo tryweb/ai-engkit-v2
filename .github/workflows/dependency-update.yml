@@ -260,8 +260,7 @@ jobs:
           }
           for _i in "${!PINNED_VERSIONS[@]}"; do PINNED_VERSIONS[$_i]="$(_resolve_ref "${PINNED_VERSIONS[$_i]}")"; done
 
-          _expected_count=15
-          for _n in "${PINNED_NAMES[@]}"; do [[ "$_n" == "OPENCODE_CLI_VERSION" ]] && _expected_count=16; done
+          _expected_count=14
           if [[ "${#PINNED_NAMES[@]}" -ne "$_expected_count" ]]; then
             echo "::error::Expected ${_expected_count} pinned ARG versions in Dockerfile, found ${#PINNED_NAMES[@]}"
             exit 1
