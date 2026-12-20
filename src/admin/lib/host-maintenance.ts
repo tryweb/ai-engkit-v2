@@ -1,4 +1,5 @@
 import { dockerCommand, execInAiDev, type ExecResult } from "./docker";
+import { parseDockerBytes as parseDockerDiskBytes } from "./docker-disk-usage";
 import {
   isCleanupTier,
   readHostMaintenancePolicy,
@@ -11,7 +12,11 @@ export type RunDocker = (subcommand: string, timeoutMs: number) => Promise<ExecR
 export type RunShell = (command: string, timeoutMs: number) => Promise<ExecResult>;
 
 /** Repositories that count as "ai-engkit versions" for keep-newest-N pruning. */
-export const AI_ENGKIT_FAMILY_REPOS = ["ghcr.io/tryweb/ai-engkit-v2", "ai-engkit-ai-dev"] as const;
+export const AI_ENGKIT_FAMILY_REPOS = [
+  "ghcr.io/tryweb/ai-engkit-v2",
+  "ghcr.io/tryweb/ai-engkit",
+  "ai-engkit-ai-dev",
+] as const;
 
 const GB = 1024 * 1024 * 1024;
 
@@ -53,6 +58,8 @@ export interface HostStorage {
   docker: DockerDiskUsage | null;
   images: HostImageInfo[];
   collectedAt: string;
+  collectionComplete: boolean;
+  collectionErrors?: string[];
 }
 
 export type Watermark = "ok" | "warn" | "crit" | "unknown";
@@ -70,16 +77,7 @@ export function watermarkFor(availBytes: number | null, policy: HostMaintenanceP
  * estimate (never a gate input — gates use `df -B1` exact bytes).
  */
 export function parseDockerBytes(label: string): number | null {
-  const text = label.trim();
-  if (!text) return null;
-  const match = /^([\d.]+)\s*([KMGT]?i?B)$/i.exec(text);
-  if (!match) return null;
-  const value = Number(match[1]);
-  if (!Number.isFinite(value) || value < 0) return null;
-  const unit = match[2].toUpperCase().replace("IB", "B");
-  const exp = { B: 0, KB: 1, MB: 2, GB: 3, TB: 4 }[unit];
-  if (exp === undefined) return null;
-  return Math.round(value * 1024 ** exp);
+  return parseDockerDiskBytes(label);
 }
 
 /**
@@ -151,20 +149,14 @@ interface RawImageRow {
 }
 
 function normalizeId(id: string): string {
-  return id.replace(/^sha256:/, "");
+  return (id ?? "").replace(/^sha256:/, "");
 }
 
-function imageRefMatches(image: { repository: string; tag: string; id: string }, ref: string): boolean {
-  const needle = normalizeId(ref.trim());
-  if (!needle) return false;
-  if (needle === normalizeId(image.id)) return true;
-  if (image.id && (normalizeId(image.id).startsWith(needle) || needle.startsWith(normalizeId(image.id)))) {
-    return true;
-  }
-  return `${image.repository}:${image.tag}` === needle;
+function aliasesByIdForRun(id: string, images: HostImageInfo[]): string[] {
+  return images.filter((image) => normalizeId(image.id) === normalizeId(id)).map(displayRef);
 }
 
-function parseImageList(stdout: string, inUseRefs: Set<string>): HostImageInfo[] {
+function parseImageList(stdout: string, inUseIds: Set<string>): HostImageInfo[] {
   const images: HostImageInfo[] = [];
   for (const line of stdout.split("\n")) {
     const trimmed = line.trim();
@@ -173,10 +165,13 @@ function parseImageList(stdout: string, inUseRefs: Set<string>): HostImageInfo[]
     try {
       row = JSON.parse(trimmed) as RawImageRow;
     } catch {
-      continue;
+      throw new Error("malformed JSON in image inventory");
     }
-    if (typeof row.Repository !== "string" || typeof row.Tag !== "string") continue;
+    if (typeof row !== "object" || row === null || typeof row.Repository !== "string" || typeof row.Tag !== "string") {
+      throw new Error("invalid image row in inventory");
+    }
     const id = typeof row.ID === "string" ? row.ID : "";
+    if (!/^sha256:[a-fA-F0-9]{64}$/.test(id)) throw new Error("invalid immutable image ID in inventory");
     const sizeLabel = typeof row.Size === "string" ? row.Size : "";
     const info: HostImageInfo = {
       repository: row.Repository,
@@ -187,12 +182,7 @@ function parseImageList(stdout: string, inUseRefs: Set<string>): HostImageInfo[]
       sizeLabel,
       inUse: false,
     };
-    for (const ref of inUseRefs) {
-      if (imageRefMatches(info, ref)) {
-        info.inUse = true;
-        break;
-      }
-    }
+    info.inUse = inUseIds.has(normalizeId(id));
     images.push(info);
   }
   return images;
@@ -211,15 +201,41 @@ export async function collectHostStorage(deps: CollectDeps = {}): Promise<HostSt
     exec("df -B1 / 2>/dev/null || df /", 10_000).catch(() => null),
     exec("df -B1 /tmp 2>/dev/null || df /tmp", 10_000).catch(() => null),
     docker("system df --format '{{json .}}'", 30_000).catch(() => null),
-    docker("images --format '{{json .}}'", 30_000).catch(() => null),
-    docker("ps --format '{{.Image}}'", 15_000).catch(() => null),
+    docker("images --no-trunc --format '{{json .}}'", 30_000).catch(() => null),
+    docker("ps -aq --no-trunc", 15_000).catch(() => null),
   ]);
 
-  const inUseRefs = new Set<string>();
-  if (psRaw && psRaw.exitCode === 0) {
-    for (const line of psRaw.stdout.split("\n")) {
-      const ref = line.trim();
-      if (ref) inUseRefs.add(ref);
+  const inUseIds = new Set<string>();
+  const collectionErrors: string[] = [];
+  let containersComplete = !!psRaw && psRaw.exitCode === 0;
+  if (!containersComplete) collectionErrors.push("container list failed");
+  if (containersComplete && psRaw) {
+    const containerIds = psRaw.stdout.split("\n").map((line) => line.trim()).filter(Boolean);
+    for (const containerId of containerIds) {
+      if (!/^[a-fA-F0-9]{12,64}$/.test(containerId)) {
+        containersComplete = false;
+        collectionErrors.push("container list included an invalid ID");
+        break;
+      }
+      const inspected = await docker(`inspect --format '{{.Image}}' ${containerId}`, 15_000).catch(() => null);
+      const imageId = inspected?.exitCode === 0 ? inspected.stdout.trim() : "";
+      if (!/^sha256:[a-fA-F0-9]{64}$/.test(imageId)) {
+        containersComplete = false;
+        collectionErrors.push(`container image inspect failed for ${containerId}`);
+        break;
+      }
+      inUseIds.add(normalizeId(imageId));
+    }
+  }
+  if (!imagesRaw || imagesRaw.exitCode !== 0) collectionErrors.push("image inventory failed");
+  let parsedImages: HostImageInfo[] = [];
+  if (imagesRaw?.exitCode === 0) {
+    try {
+      parsedImages = parseImageList(imagesRaw.stdout, inUseIds);
+      const lines = imagesRaw.stdout.split("\n").filter((line) => line.trim()).length;
+      if (parsedImages.length !== lines) throw new Error("image inventory row count mismatch");
+    } catch (error) {
+      collectionErrors.push(error instanceof Error ? error.message : "image inventory could not be parsed");
     }
   }
 
@@ -227,15 +243,18 @@ export async function collectHostStorage(deps: CollectDeps = {}): Promise<HostSt
     root: rootRaw && rootRaw.exitCode === 0 ? parseDfOutput(rootRaw.stdout, "/") : null,
     tmp: tmpRaw && tmpRaw.exitCode === 0 ? parseDfOutput(tmpRaw.stdout, "/tmp") : null,
     docker: systemDfRaw && systemDfRaw.exitCode === 0 ? parseSystemDf(systemDfRaw.stdout) : null,
-    images: imagesRaw && imagesRaw.exitCode === 0 ? parseImageList(imagesRaw.stdout, inUseRefs) : [],
+    images: parsedImages,
     collectedAt: new Date().toISOString(),
+    collectionComplete: containersComplete && !!imagesRaw && imagesRaw.exitCode === 0 && collectionErrors.length === 0,
+    collectionErrors,
   };
 }
 
 export interface PlannedImageDeletion {
   kind: "image";
-  /** `repository:tag`, or the short id for untagged images. */
+  /** `repository:tag`, or the full id for untagged images. */
   ref: string;
+  id: string;
   repository: string;
   tag: string;
   sizeBytesApprox: number | null;
@@ -276,7 +295,7 @@ export function planHostMaintenance(storage: HostStorage, policy: HostMaintenanc
   for (const image of storage.images) {
     const ref = displayRef(image);
     if (image.inUse) {
-      skippedProtected.push({ ref, reason: "in use by a running container" });
+      skippedProtected.push({ ref, reason: "in use by a container" });
       continue;
     }
     if (protectedTags.has(`${image.repository}:${image.tag}`)) {
@@ -287,6 +306,7 @@ export function planHostMaintenance(storage: HostStorage, policy: HostMaintenanc
       dangling.push({
         kind: "image",
         ref,
+        id: normalizeId(image.id),
         repository: image.repository,
         tag: image.tag,
         sizeBytesApprox: image.sizeBytesApprox,
@@ -294,42 +314,93 @@ export function planHostMaintenance(storage: HostStorage, policy: HostMaintenanc
       });
       continue;
     }
-    if ((AI_ENGKIT_FAMILY_REPOS as readonly string[]).includes(image.repository)) {
-      family.push(image);
+    if ((AI_ENGKIT_FAMILY_REPOS as readonly string[]).includes(image.repository)) family.push(image);
+  }
+  const protectedIds = new Set(storage.images.filter((image) =>
+    protectedTags.has(`${image.repository}:${image.tag}`),
+  ).map((image) => normalizeId(image.id)));
+  const aliasesById = new Map<string, HostImageInfo[]>();
+  for (const image of storage.images) {
+    const key = normalizeId(image.id);
+    aliasesById.set(key, [...(aliasesById.get(key) ?? []), image]);
+  }
+  const multiTagIds = new Set([...aliasesById].filter(([, aliases]) => aliases.length > 1).map(([id]) => id));
+  for (let i = dangling.length - 1; i >= 0; i--) {
+    if (protectedIds.has(normalizeId(dangling[i].id))) {
+      skippedProtected.push({ ref: dangling[i].ref, reason: "image ID has a protected alias" });
+      dangling.splice(i, 1);
+    } else if (multiTagIds.has(normalizeId(dangling[i].id))) {
+      const aliases = aliasesById.get(normalizeId(dangling[i].id)) ?? [];
+      skippedProtected.push({ ref: dangling[i].ref, reason: `multiple tags; removal by ID without force conflicts: ${aliases.map(displayRef).join(", ")}` });
+      dangling.splice(i, 1);
+    }
+  }
+  for (let i = family.length - 1; i >= 0; i--) {
+    if (protectedIds.has(normalizeId(family[i].id))) {
+      skippedProtected.push({ ref: displayRef(family[i]), reason: "image ID has a protected alias" });
+      family.splice(i, 1);
     }
   }
 
-  const ranked = [...family].sort((a, b) => {
+  // Retention applies to image IDs rather than aliases.
+  const uniqueFamily = [...new Map(family.map((image) => [normalizeId(image.id), image])).values()];
+
+  const ranked = uniqueFamily.sort((a, b) => {
     const ta = Date.parse(a.createdAt);
     const tb = Date.parse(b.createdAt);
-    const na = Number.isNaN(ta) ? Number.NEGATIVE_INFINITY : ta;
-    const nb = Number.isNaN(tb) ? Number.NEGATIVE_INFINITY : tb;
-    return nb - na;
+    return (Number.isNaN(tb) ? -Infinity : tb) - (Number.isNaN(ta) ? -Infinity : ta);
   });
-  ranked.forEach((image, index) => {
-    const ref = displayRef(image);
-    if (index < policy.keepAiEngkitVersions) {
-      skippedProtected.push({ ref, reason: `kept (newest ${policy.keepAiEngkitVersions})` });
-    } else {
-      versioned.push({
-        kind: "image",
-        ref,
-        repository: image.repository,
-        tag: image.tag,
-        sizeBytesApprox: image.sizeBytesApprox,
-        reason: `superseded (keep newest ${policy.keepAiEngkitVersions})`,
-      });
+  const removable = ranked.slice(Math.max(0, policy.keepAiEngkitVersions));
+  for (const image of ranked.slice(0, Math.max(0, policy.keepAiEngkitVersions))) {
+    const aliases = aliasesById.get(normalizeId(image.id)) ?? [];
+    skippedProtected.push({
+      ref: displayRef(image),
+      reason: `kept (newest ${policy.keepAiEngkitVersions} unique image IDs)${aliases.length > 1 ? `; aliases: ${aliases.map(displayRef).join(", ")}` : ""}`,
+    });
+  }
+  for (const image of removable) {
+    if (multiTagIds.has(normalizeId(image.id))) {
+      const aliases = aliasesById.get(normalizeId(image.id)) ?? [];
+      skippedProtected.push({ ref: displayRef(image), reason: `multiple tags; removal by ID without force conflicts: ${aliases.map(displayRef).join(", ")}` });
+      continue;
     }
-  });
-
+    versioned.push({
+      kind: "image", ref: displayRef(image), id: normalizeId(image.id),
+      repository: image.repository, tag: image.tag, sizeBytesApprox: image.sizeBytesApprox,
+      reason: `superseded (keep newest ${policy.keepAiEngkitVersions})`,
+    });
+  }
+  const familyIds = new Set(family.map((image) => normalizeId(image.id)));
+  const nonFamily = [...new Map(storage.images
+    .filter((image) => image.repository !== "<none>" &&
+      !(AI_ENGKIT_FAMILY_REPOS as readonly string[]).includes(image.repository) &&
+      !image.inUse && !protectedIds.has(normalizeId(image.id)))
+    .map((image) => [normalizeId(image.id), image])).values()];
+  for (const image of nonFamily) {
+    if (familyIds.has(normalizeId(image.id))) continue;
+    const aliases = storage.images.filter((candidate) => normalizeId(candidate.id) === normalizeId(image.id));
+    if (multiTagIds.has(normalizeId(image.id))) {
+      skippedProtected.push({ ref: displayRef(image), reason: `multiple tags; removal by ID without force conflicts: ${aliases.map(displayRef).join(", ")}` });
+      continue;
+    }
+    if (aliases.some((alias) => protectedTags.has(`${alias.repository}:${alias.tag}`))) continue;
+    const refs = aliases.map(displayRef).sort();
+    versioned.push({
+      kind: "image", ref: refs[0], id: normalizeId(image.id),
+      repository: image.repository, tag: image.tag, sizeBytesApprox: image.sizeBytesApprox,
+      reason: `unused tagged image (all aliases: ${refs.join(", ")})`,
+    });
+  }
+  for (const image of storage.images) {
+    if (image.repository === "<none>" || image.inUse ||
+        (AI_ENGKIT_FAMILY_REPOS as readonly string[]).includes(image.repository)) continue;
+    if (protectedIds.has(normalizeId(image.id))) {
+      skippedProtected.push({ ref: displayRef(image), reason: "image ID has a protected alias" });
+    }
+  }
+  // Image sizes share layers, and the builder's reclaimable total ignores
+  // keep-storage and dangling-only restrictions. No reliable plan total exists.
   const builderReclaim = storage.docker?.buildCache.reclaimableBytesApprox ?? null;
-  let estimated: number | null = null;
-  const add = (n: number | null): void => {
-    if (n === null) return;
-    estimated = (estimated ?? 0) + n;
-  };
-  for (const d of [...dangling, ...versioned]) add(d.sizeBytesApprox);
-  add(builderReclaim);
 
   const tiers: CleanupTier[] = [];
   if (dangling.length > 0) tiers.push("dangling");
@@ -347,7 +418,7 @@ export function planHostMaintenance(storage: HostStorage, policy: HostMaintenanc
     },
     versioned,
     skippedProtected,
-    estimatedReclaimBytesApprox: estimated,
+    estimatedReclaimBytesApprox: null,
   };
 }
 
@@ -458,12 +529,12 @@ export interface RunHostMaintenanceDeps {
   tiers?: CleanupTier[];
   /** Required when tiers include "versioned". */
   confirmed?: boolean;
+  images?: Array<{ ref: string; id: string }>;
 }
 
 /**
- * Execute cleanup tiers against live (re-collected) storage data.
- * The plan is rebuilt inside the run so a caller-supplied preview can never
- * delete an image that became in-use after the preview.
+ * Execute cleanup tiers against live storage data. Rebuilding the plan limits
+ * stale selections, but inventory and Docker deletion are not atomic.
  */
 export async function runHostMaintenance(deps: RunHostMaintenanceDeps = {}): Promise<CleanupRunResult> {
   if (maintenanceState === "running") {
@@ -480,6 +551,9 @@ export async function runHostMaintenance(deps: RunHostMaintenanceDeps = {}): Pro
   }
   if (tiers.includes("versioned") && deps.confirmed !== true) {
     throw new Error('the "versioned" tier requires explicit confirmation');
+  }
+  if (tiers.includes("versioned") && !deps.images?.length) {
+    throw new Error("versioned cleanup requires selected images");
   }
 
   const docker = deps.docker ?? dockerCommand;
@@ -498,15 +572,67 @@ export async function runHostMaintenance(deps: RunHostMaintenanceDeps = {}): Pro
     const before = await collectHostStorage({ docker, exec });
     availBeforeBytes = before.root?.availBytes ?? null;
     const plan = planHostMaintenance(before, policy);
+    if (tiers.some((tier) => tier === "dangling" || tier === "versioned") && before.collectionComplete !== true) {
+      throw new Error("image/container inventory incomplete; refusing image cleanup");
+    }
+    let selectedVersioned: PlannedImageDeletion[] = [];
+    if (tiers.includes("versioned")) {
+      const selected = deps.images ?? [];
+      const selectedIds = new Set<string>();
+      const planned = new Map(plan.versioned.map((image) => [`${image.ref}\0${image.id}`, image]));
+      for (const item of selected) {
+        const id = normalizeId(item?.id ?? "");
+        if (!item || typeof item.ref !== "string" || item.ref.length < 1 || item.ref.length > 512 ||
+            !/^[a-fA-F0-9]{64}$/.test(id) || selectedIds.has(id.toLowerCase()) ||
+            !planned.has(`${item.ref}\0${id}`)) {
+          throw new Error("selected image does not match current cleanup plan");
+        }
+        selectedIds.add(id.toLowerCase());
+      }
+      if (selectedIds.size !== selected.length) {
+        throw new Error("duplicate image ID selection");
+      }
+      selectedVersioned = selected.map((item) => planned.get(`${item.ref}\0${normalizeId(item.id)}`)!).filter(Boolean);
+    }
 
     if (tiers.includes("dangling")) {
       emit("dangling", `pruning dangling images (${plan.dangling.length} planned)`);
-      const result = await docker("image prune -f", 120_000);
+      const expected = new Set(plan.dangling.map((d) => normalizeId(d.id)));
+      const result = { stdout: "", stderr: "", exitCode: 0 };
+      const removedRefs: string[] = [];
+      for (const id of expected) {
+        const inspection = await docker(`image inspect --format '{{json .RepoTags}}' sha256:${id}`, 15_000).catch(() => null);
+        if (!inspection || inspection.exitCode !== 0) {
+          result.exitCode = 1;
+          result.stderr += `skip ${id}: tag recheck failed\n`;
+          continue;
+        }
+        let tags: unknown;
+        try {
+          tags = JSON.parse(inspection.stdout.trim());
+        } catch {
+          result.exitCode = 1;
+          result.stderr += `skip ${id}: invalid tag recheck\n`;
+          continue;
+        }
+        if (!Array.isArray(tags) || tags.length !== 0) {
+          result.exitCode = 1;
+          const reason = Array.isArray(tags) ? "image is now tagged" : "tag recheck was not an empty array";
+          result.stderr += `skip ${id}: ${reason}\n`;
+          emit("dangling", `skipped ${id}: ${reason}`);
+          continue;
+        }
+        const removed = await docker(`image rm --no-prune sha256:${id}`, 120_000);
+        if (removed.exitCode !== 0) result.exitCode = removed.exitCode;
+        result.stdout += removed.stdout;
+        result.stderr += removed.stderr;
+        if (removed.exitCode === 0) removedRefs.push(id);
+      }
       tierResults.push({
         tier: "dangling",
         exitCode: result.exitCode,
         outputTail: tail(`${result.stdout}\n${result.stderr}`),
-        removedRefs: plan.dangling.map((d) => d.ref),
+        removedRefs,
       });
       emit("dangling", result.exitCode === 0 ? "dangling prune done" : `dangling prune failed (exit ${result.exitCode})`);
       if (result.exitCode !== 0) ok = false;
@@ -531,20 +657,38 @@ export async function runHostMaintenance(deps: RunHostMaintenanceDeps = {}): Pro
     if (tiers.includes("versioned")) {
       const removedRefs: string[] = [];
       let versionedOk = true;
-      for (const deletion of plan.versioned) {
+      for (const deletion of selectedVersioned) {
         emit("versioned", `removing ${deletion.ref}`);
-        const result = await docker(`rmi ${deletion.ref}`, 120_000);
+        const id = normalizeId(deletion.id);
+        if (!/^[a-fA-F0-9]{64}$/.test(id)) {
+          versionedOk = false;
+          continue;
+        }
+        const inspection = await docker(`image inspect --format '{{json .RepoTags}}' sha256:${id}`, 15_000).catch(() => null);
+        let tags: unknown;
+        try {
+          tags = inspection?.exitCode === 0 ? JSON.parse(inspection.stdout.trim()) : null;
+        } catch {
+          tags = null;
+        }
+        if (!Array.isArray(tags) || tags.length !== 1 || tags[0] !== deletion.ref) {
+          versionedOk = false;
+          emit("versioned", `skipped ${deletion.ref}: image tags changed or could not be verified`);
+          continue;
+        }
+        const result = await docker(`image rm --no-prune sha256:${id}`, 120_000);
         if (result.exitCode === 0) {
           removedRefs.push(deletion.ref);
         } else {
           versionedOk = false;
-          emit("versioned", `failed to remove ${deletion.ref} (exit ${result.exitCode})`);
+          const aliases = aliasesByIdForRun(deletion.id, before.images);
+          emit("versioned", `skipped ${deletion.ref}: docker image rm failed (exit ${result.exitCode})${aliases.length ? `; aliases: ${aliases.join(", ")}` : ""}`);
         }
       }
       tierResults.push({
         tier: "versioned",
         exitCode: versionedOk ? 0 : 1,
-        outputTail: `removed ${removedRefs.length}/${plan.versioned.length}`,
+        outputTail: `removed ${removedRefs.length}/${selectedVersioned.length}`,
         removedRefs,
       });
       if (!versionedOk) ok = false;
@@ -573,7 +717,7 @@ export async function runHostMaintenance(deps: RunHostMaintenanceDeps = {}): Pro
   if (!ok && lastError === null) {
     lastError = "one or more tiers failed";
   }
-  emit("all", ok ? `cleanup done (freed ~${freedBytes ?? "unknown"} bytes)` : "cleanup finished with failures");
+  emit("all", ok ? `cleanup done (observed free-space change: ${freedBytes ?? "unknown"} bytes)` : "cleanup finished with failures");
 
   return { startedAt, finishedAt, tiers: tierResults, availBeforeBytes, availAfterBytes, freedBytes, ok };
 }

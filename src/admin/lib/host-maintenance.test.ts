@@ -20,6 +20,8 @@ const GB = 1024 * 1024 * 1024;
 function ok(stdout: string): ExecResult {
   return { stdout, stderr: "", exitCode: 0 };
 }
+const fakeExec = async (): Promise<ExecResult> =>
+  ok("Filesystem 1B-blocks Used Available Use% Mounted on\n/dev/x 100 50 50 50% /\n");
 
 function img(
   repository: string,
@@ -50,14 +52,15 @@ function storageWith(images: HostImageInfo[]): HostStorage {
     },
     images,
     collectedAt: new Date().toISOString(),
+    collectionComplete: true,
   };
 }
 
 describe("parseDockerBytes", () => {
   test("parses common units", () => {
-    expect(parseDockerBytes("22.88GB")).toBe(Math.round(22.88 * GB));
-    expect(parseDockerBytes("575MB")).toBe(575 * 1024 * 1024);
-    expect(parseDockerBytes("8.43MB")).toBe(Math.round(8.43 * 1024 * 1024));
+    expect(parseDockerBytes("22.88GB")).toBe(Math.round(22.88 * 1000 ** 3));
+    expect(parseDockerBytes("575MB")).toBe(575 * 1000 ** 2);
+    expect(parseDockerBytes("8.43MB (12.5%)")).toBe(Math.round(8.43 * 1000 ** 2));
     expect(parseDockerBytes("0B")).toBe(0);
   });
 
@@ -133,10 +136,21 @@ describe("planHostMaintenance", () => {
     expect(plan.tiers).toContain("versioned");
   });
 
-  test("non-family images are never proposed", () => {
+  test("legacy ai-engkit family keeps newest N and offers older IDs", () => {
+    const storage = storageWith([
+      img("ghcr.io/tryweb/ai-engkit", "v1.3", { id: "a".repeat(64), createdAt: "2026-11-23T00:00:00Z" }),
+      img("ghcr.io/tryweb/ai-engkit", "v1.2", { id: "b".repeat(64), createdAt: "2026-11-20T00:00:00Z" }),
+      img("ghcr.io/tryweb/ai-engkit", "v1.1", { id: "c".repeat(64), createdAt: "2026-11-10T00:00:00Z" }),
+    ]);
+    const plan = planHostMaintenance(storage, { ...policy, keepAiEngkitVersions: 2 });
+    expect(plan.versioned.map((item) => item.ref)).toEqual(["ghcr.io/tryweb/ai-engkit:v1.1"]);
+    expect(plan.skippedProtected.some((item) => item.ref.endsWith(":v1.3"))).toBe(true);
+  });
+
+  test("unused non-family tagged images are manually proposed", () => {
     const storage = storageWith([img("marketing-lo-base", "20261007")]);
     const plan = planHostMaintenance(storage, policy);
-    expect(plan.versioned).toHaveLength(0);
+    expect(plan.versioned.map((item) => item.ref)).toEqual(["marketing-lo-base:20261007"]);
     expect(plan.dangling).toHaveLength(0);
   });
 });
@@ -152,11 +166,11 @@ describe("collectHostStorage", () => {
       }
       if (subcommand.startsWith("images")) {
         return ok(
-          `${JSON.stringify({ Repository: "demo", Tag: "v1", ID: "aaa111", CreatedAt: "2026-11-01", Size: "1GB" })}\n` +
-            `${JSON.stringify({ Repository: "<none>", Tag: "<none>", ID: "bbb222", CreatedAt: "2026-10-01", Size: "100MB" })}\n`,
+          `${JSON.stringify({ Repository: "demo", Tag: "v1", ID: `sha256:${"a".repeat(64)}`, CreatedAt: "2026-11-01", Size: "1GB" })}\n` +
+            `${JSON.stringify({ Repository: "<none>", Tag: "<none>", ID: `sha256:${"b".repeat(64)}`, CreatedAt: "2026-10-01", Size: "100MB" })}\n`,
         );
       }
-      if (subcommand.startsWith("ps")) return ok("aaa111\n");
+      if (subcommand.startsWith("ps -aq")) return ok("");
       throw new Error(`unexpected: ${subcommand}`);
     };
     const exec = async (): Promise<ExecResult> =>
@@ -165,7 +179,7 @@ describe("collectHostStorage", () => {
     expect(storage.root?.availBytes).toBe(20);
     expect(storage.docker?.images.total).toBe(3);
     expect(storage.images).toHaveLength(2);
-    expect(storage.images[0].inUse).toBe(true);
+    expect(storage.images[0].inUse).toBe(false);
     expect(storage.images[1].inUse).toBe(false);
   });
 
@@ -177,6 +191,33 @@ describe("collectHostStorage", () => {
     expect(storage.root).toBeNull();
     expect(storage.docker).toBeNull();
     expect(storage.images).toEqual([]);
+  });
+
+  test("non-empty running and stopped containers resolve immutable IDs to aliases", async () => {
+    const imageId = `sha256:${"a".repeat(64)}`;
+    const docker = async (command: string): Promise<ExecResult> => {
+      if (command.startsWith("images")) return ok(`${JSON.stringify({ Repository:"demo",Tag:"v1",ID:imageId,CreatedAt:"2026-01-01",Size:"1GB" })}\n`);
+      if (command.startsWith("ps -aq")) return ok(`${"1".repeat(64)}\n${"2".repeat(64)}\n`);
+      if (command.includes(`${"1".repeat(64)}`)) return ok(`${imageId}\n`);
+      if (command.includes(`${"2".repeat(64)}`)) return ok(`${imageId}\n`);
+      if (command.startsWith("system df")) return ok("");
+      throw new Error(command);
+    };
+    const storage = await collectHostStorage({ docker, exec: fakeExec });
+    expect(storage.collectionComplete).toBe(true);
+    expect(storage.images[0].inUse).toBe(true);
+  });
+
+  test("malformed image row fails closed", async () => {
+    const docker = async (command: string): Promise<ExecResult> => {
+      if (command.startsWith("images")) return ok(`${JSON.stringify({ Repository:"demo",Tag:"v1",ID:`sha256:${"a".repeat(64)}` })}\n{bad}\n`);
+      if (command.startsWith("ps -aq")) return ok("");
+      if (command.startsWith("system df")) return ok("");
+      throw new Error(command);
+    };
+    const storage = await collectHostStorage({ docker, exec: fakeExec });
+    expect(storage.collectionComplete).toBe(false);
+    expect(storage.collectionErrors?.length).toBeGreaterThan(0);
   });
 });
 
@@ -195,10 +236,11 @@ describe("runHostMaintenance", () => {
         );
       }
       if (subcommand.startsWith("images")) {
-        return ok(`${JSON.stringify({ Repository: "<none>", Tag: "<none>", ID: "deadbeef", CreatedAt: "x", Size: "10MB" })}\n`);
+        return ok(`${JSON.stringify({ Repository: "<none>", Tag: "<none>", ID: `sha256:${"d".repeat(64)}`, CreatedAt: "x", Size: "10MB" })}\n`);
       }
-      if (subcommand.startsWith("ps")) return ok("");
-      if (subcommand.startsWith("image prune") || subcommand.startsWith("builder prune") || subcommand.startsWith("rmi ")) {
+      if (subcommand.startsWith("ps -aq")) return ok("");
+      if (subcommand.startsWith("image inspect")) return ok("[]\n");
+      if (subcommand.startsWith("image rm ") || subcommand.startsWith("image prune") || subcommand.startsWith("builder prune") || subcommand.startsWith("rmi ")) {
         return ok("done");
       }
       throw new Error(`unexpected: ${subcommand}`);
@@ -217,7 +259,7 @@ describe("runHostMaintenance", () => {
       tiers: ["dangling", "builder"],
     });
     expect(result.ok).toBe(true);
-    expect(calls.some((c) => c.startsWith("image prune -f"))).toBe(true);
+    expect(calls.some((c) => c.startsWith("image rm "))).toBe(true);
     expect(calls.some((c) => c.startsWith("builder prune -f --keep-storage 5GB"))).toBe(true);
     expect(result.availBeforeBytes).toBe(50);
     expect(result.freedBytes).toBe(0);
@@ -246,7 +288,7 @@ describe("runHostMaintenance", () => {
       release = resolve;
     });
     const blockingDocker = async (subcommand: string): Promise<ExecResult> => {
-      if (subcommand.startsWith("image prune")) await gate;
+      if (subcommand.startsWith("image rm")) await gate;
       return fakeDocker(calls)(subcommand);
     };
     const first = runHostMaintenance({ docker: blockingDocker, exec: fakeExec, tiers: ["dangling"] });
@@ -259,11 +301,41 @@ describe("runHostMaintenance", () => {
 
   test("tier failure marks run failed but finishes", async () => {
     const badDocker = async (subcommand: string): Promise<ExecResult> => {
-      if (subcommand.startsWith("image prune")) return { stdout: "", stderr: "boom", exitCode: 1 };
+      if (subcommand.startsWith("image rm ")) return { stdout: "", stderr: "boom", exitCode: 1 };
       return fakeDocker([])(subcommand);
     };
     const result = await runHostMaintenance({ docker: badDocker, exec: fakeExec, tiers: ["dangling"] });
     expect(result.ok).toBe(false);
     expect(getHostMaintenanceStatus().state).toBe("failed");
+  });
+
+  test("dangling skips tag recheck when RepoTags is malformed", async () => {
+    const calls: string[] = [];
+    const docker = async (command: string): Promise<ExecResult> => {
+      calls.push(command);
+      if (command.startsWith("images")) return ok(`${JSON.stringify({ Repository:"<none>",Tag:"<none>",ID:`sha256:${"e".repeat(64)}`,CreatedAt:"x",Size:"1MB" })}\n`);
+      if (command.startsWith("ps -aq")) return ok("");
+      if (command.startsWith("system df")) return ok("");
+      if (command.startsWith("image inspect")) return ok("[null]\n");
+      return ok("done");
+    };
+    const result = await runHostMaintenance({ docker, exec: fakeExec, tiers: ["dangling"] });
+    expect(result.ok).toBe(false);
+    expect(calls.some((command) => command.startsWith("image rm "))).toBe(false);
+    expect(result.tiers[0].outputTail).toContain("image is now tagged");
+  });
+
+  test("stale versioned selection in mixed tiers deletes nothing", async () => {
+    const calls: string[] = [];
+    const docker = fakeDocker(calls);
+    const result = await runHostMaintenance({
+      docker, exec: fakeExec, policy: { ...DEFAULT_HOST_MAINTENANCE_POLICY },
+      tiers: ["dangling", "builder", "versioned"], confirmed: true,
+      images: [{ ref: "changed:tag", id: "f".repeat(64) }],
+    });
+    expect(result.ok).toBe(false);
+    expect(getHostMaintenanceStatus().lastError).toContain("selected image");
+    expect(calls.some((command) => command.startsWith("image rm "))).toBe(false);
+    expect(calls.some((command) => command.startsWith("builder prune"))).toBe(false);
   });
 });

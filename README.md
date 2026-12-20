@@ -210,6 +210,24 @@ The Admin Dashboard **Providers** page (`/providers`) edits `OPENCODE_PROVIDER` 
 - The active key for a key-managed provider is written to the opencode auth store (`~/.local/share/opencode/auth.json`) and applied by restarting the ai-dev container; the page shows a restart-required state.
 - A fresh install with no provider keys shows an empty model catalog by design (`catalogAvailable: false`); configure at least one key to enable the live catalog.
 
+### Docker image maintenance
+
+The Admin Dashboard **Host Maintenance** page (`/host-maintenance`) sees the
+entire Docker daemon shared by AI-EngKit and all projects on the host. Its
+automatic maintenance handles eligible dangling images and build cache only;
+manual cleanup of tagged images requires explicit selection and confirmation. Images referenced by
+running or stopped containers and images with a protected tag are excluded.
+The ai-engkit version-retention setting applies only to ai-engkit images, not
+every project. Images with multiple tags are shown as excluded rather than
+force-deleted. Removing a project's image can require rebuilding or pulling it
+again, and may remove an offline rollback option.
+
+Docker-reported reclaimable space is an approximation, not a guarantee of what
+the selected operation will free: image layers may be shared and build-cache
+cleanup keeps the configured amount. Volumes and containers are not deleted by
+Host Maintenance. Inventory checks and deletion are not atomic; avoid changing
+image tags or container references while cleanup is running.
+
 ## Ports
 
 | Container port | Default host mapping | Purpose |

@@ -773,10 +773,10 @@ const DashboardContent: FC<{ data: DashboardData }> = ({ data }) => {
                 var dockerInfo = sdata && sdata.storage && sdata.storage.docker;
                 var text = typeof rootAvail === "number" ? fmtBytes(rootAvail) + " free on /" : "free space unknown";
                 if (dockerInfo && dockerInfo.images && typeof dockerInfo.images.reclaimableBytesApprox === "number") {
-                  text += " · ~" + fmtBytes(dockerInfo.images.reclaimableBytesApprox) + " reclaimable images";
+                  text += " · ~" + fmtBytes(dockerInfo.images.reclaimableBytesApprox) + " Docker image reclaimable (daemon-wide estimate)";
                 }
                 if (dockerInfo && dockerInfo.buildCache && typeof dockerInfo.buildCache.reclaimableBytesApprox === "number" && dockerInfo.buildCache.reclaimableBytesApprox > 0) {
-                  text += " · ~" + fmtBytes(dockerInfo.buildCache.reclaimableBytesApprox) + " build cache";
+                  text += " · ~" + fmtBytes(dockerInfo.buildCache.reclaimableBytesApprox) + " Docker build cache reclaimable (estimate)";
                 }
                 if (wm === "warn" || wm === "crit") {
                   text += wm === "crit" ? " — cleanup recommended before next upgrade" : " — consider running cleanup";

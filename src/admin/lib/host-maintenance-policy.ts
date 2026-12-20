@@ -12,7 +12,7 @@ export function hostMaintenancePolicyPath(): string {
 export const SAFE_TIERS = ["dangling", "builder"] as const;
 export type SafeTier = (typeof SAFE_TIERS)[number];
 
-/** Tiers the manual run endpoint accepts. "versioned" additionally requires confirmed: true. */
+/** "versioned" is the legacy API name for manually selected unused tagged images. */
 export const ALL_TIERS = ["dangling", "builder", "versioned"] as const;
 export type CleanupTier = (typeof ALL_TIERS)[number];
 
@@ -27,13 +27,13 @@ export interface HostMaintenancePolicy {
   dailyRunAt: string;
   /** `docker builder prune --keep-storage` ceiling, in GB. */
   builderKeepStorageGb: number;
-  /** How many newest ai-engkit family images to keep when pruning old versions. */
+  /** How many newest unused ai-engkit family image IDs to keep for rollback. */
   keepAiEngkitVersions: number;
   /** Free-space watermark (GB) for the amber dashboard state. */
   watermarkWarnGb: number;
   /** Free-space watermark (GB) for the red dashboard state. Must be <= warn. */
   watermarkCritGb: number;
-  /** Extra `repository:tag` refs that are never proposed for deletion. */
+  /** Extra `repository:tag` refs whose entire image ID is protected. */
   protectedTags: string[];
 }
 

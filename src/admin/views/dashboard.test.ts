@@ -262,6 +262,12 @@ describe("dashboard polish — dev Latest hidden and AI Runtime header removed",
     expect(html).toContain("h.freeSpaceBytes");
   });
 
+  test("labels Docker reclaimable figures as daemon-wide estimates", () => {
+    const html = String(DashboardPage(baseData({})));
+    expect(html).toContain("Docker image reclaimable (daemon-wide estimate)");
+    expect(html).toContain("Docker build cache reclaimable (estimate)");
+  });
+
   test("keeps the restart action for different digests even with identical version strings", () => {
     const html = String(DashboardPage(baseData({
       versions: { "AI-EngKit": "v2.0.23" },

@@ -20,6 +20,7 @@ function fixtureStorage(): HostStorage {
     },
     images: [],
     collectedAt: new Date().toISOString(),
+    collectionComplete: true,
   };
 }
 
@@ -75,6 +76,13 @@ describe("host maintenance routes", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { tiers: string[] };
     expect(body.tiers).toContain("builder");
+  });
+
+  test("GET plan returns 503 when image inventory is incomplete", async () => {
+    const app = makeApp({ collectStorage: async () => ({ ...fixtureStorage(), collectionComplete: false, collectionErrors: ["bad image row"] }) });
+    const res = await app.request("http://localhost/api/admin/host-maintenance/plan");
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ detail: "bad image row" });
   });
 
   test("GET policy falls back to defaults when file is missing", async () => {
@@ -136,6 +144,52 @@ describe("host maintenance routes", () => {
       body: JSON.stringify({ tiers: ["versioned"] }),
     });
     expect(res.status).toBe(400);
+    expect(ran).toBe(0);
+  });
+
+  test("POST run accepts selected registry:port image with full ID", async () => {
+    let seen: Array<{ ref: string; id: string }> | undefined;
+    const app = makeApp({
+      runCleanup: async (_tiers, _confirmed, images) => { seen = images; },
+    });
+    const id = "a".repeat(64);
+    const res = await app.request("http://localhost/api/admin/host-maintenance/run", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tiers: ["versioned"], confirmed: true,
+        images: [{ ref: "registry.example:5443/team/image:v1", id }],
+      }),
+    });
+    expect(res.status).toBe(202);
+    expect(seen).toEqual([{ ref: "registry.example:5443/team/image:v1", id }]);
+  });
+
+  test("POST run rejects duplicate selected image IDs even across refs", async () => {
+    const app = makeApp({ runCleanup: async () => {} });
+    const id = "b".repeat(64);
+    const res = await app.request("http://localhost/api/admin/host-maintenance/run", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tiers: ["versioned"], confirmed: true,
+        images: [{ ref: "registry.example:5443/team/image:v1", id }, { ref: "other:v2", id }],
+      }),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  test("POST versioned requires explicit selected image targets", async () => {
+    let ran = 0;
+    const app = makeApp({ runCleanup: async () => { ran++; } });
+    const missing = await app.request("http://localhost/api/admin/host-maintenance/run", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tiers: ["versioned"], confirmed: true }),
+    });
+    expect(missing.status).toBe(400);
+    const injection = await app.request("http://localhost/api/admin/host-maintenance/run", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tiers: ["versioned"], confirmed: true, images: [{ ref: "demo;rm", id: "aaaaaaaaaaaa" }] }),
+    });
+    expect(injection.status).toBe(400);
     expect(ran).toBe(0);
   });
 

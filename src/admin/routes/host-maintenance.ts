@@ -31,7 +31,7 @@ export interface HostMaintenanceRoutesDeps {
   collectStorage?: () => Promise<HostStorage>;
   readPolicy?: (filePath: string) => HostMaintenancePolicy;
   planFrom?: (storage: HostStorage, policy: HostMaintenancePolicy) => ReturnType<typeof planHostMaintenance>;
-  runCleanup?: (tiers: CleanupTier[], confirmed: boolean) => Promise<unknown>;
+  runCleanup?: (tiers: CleanupTier[], confirmed: boolean, images?: Array<{ ref: string; id: string }>) => Promise<unknown>;
   getState?: typeof getHostMaintenanceState;
   getStatus?: typeof getHostMaintenanceStatus;
   getEventLog?: typeof getHostMaintenanceEventLog;
@@ -58,13 +58,13 @@ const REAL_DEPS: Required<
 > & {
   readPolicy: (filePath: string) => HostMaintenancePolicy;
   planFrom: (storage: HostStorage, policy: HostMaintenancePolicy) => ReturnType<typeof planHostMaintenance>;
-  runCleanup: (tiers: CleanupTier[], confirmed: boolean) => Promise<unknown>;
+  runCleanup: (tiers: CleanupTier[], confirmed: boolean, images?: Array<{ ref: string; id: string }>) => Promise<unknown>;
   policyPath: string;
 } = {
   collectStorage: () => collectHostStorage(),
   readPolicy: readHostMaintenancePolicyFrom,
   planFrom: planHostMaintenance,
-  runCleanup: (tiers, confirmed) => runHostMaintenance({ tiers, confirmed }),
+  runCleanup: (tiers, confirmed, images) => runHostMaintenance({ tiers, confirmed, images }),
   getState: getHostMaintenanceState,
   getStatus: getHostMaintenanceStatus,
   getEventLog: getHostMaintenanceEventLog,
@@ -107,6 +107,12 @@ export function createHostMaintenanceRoutes(options: HostMaintenanceRoutesDeps =
         deps.collectStorage(),
         Promise.resolve(loadPolicy()),
       ]);
+      if (storage.collectionComplete !== true) {
+        return c.json({
+          error: "Failed to collect complete Docker image/container inventory",
+          detail: storage.collectionErrors?.join("; ") || "inventory incomplete",
+        }, 503);
+      }
       return c.json(deps.planFrom(storage, policy));
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
@@ -146,6 +152,26 @@ export function createHostMaintenanceRoutes(options: HostMaintenanceRoutesDeps =
     if (tiers.includes("versioned") && !confirmed) {
       return c.json({ error: 'the "versioned" tier requires { confirmed: true }' }, 400);
     }
+    let images: Array<{ ref: string; id: string }> | undefined;
+    if (tiers.includes("versioned")) {
+      if (!Array.isArray(record.images) || record.images.length === 0) {
+        return c.json({ error: 'versioned cleanup requires non-empty "images" selection' }, 400);
+      }
+      images = [];
+      const seen = new Set<string>();
+      for (const item of record.images) {
+        if (typeof item !== "object" || item === null || Array.isArray(item) ||
+            typeof item.ref !== "string" || typeof item.id !== "string" ||
+            !/^[a-fA-F0-9]{64}$/.test(item.id.replace(/^sha256:/, "")) ||
+            item.ref.length < 1 || item.ref.length > 512 || item.ref.trim() !== item.ref) {
+          return c.json({ error: 'each image must have a valid ref and full hexadecimal id' }, 400);
+        }
+        const key = item.id.replace(/^sha256:/, "").toLowerCase();
+        if (seen.has(key)) return c.json({ error: "duplicate image selection" }, 400);
+        seen.add(key);
+        images.push({ ref: item.ref, id: item.id.replace(/^sha256:/, "") });
+      }
+    }
 
     if (deps.getState() === "running" || startInFlight) {
       return c.json({ error: "Host maintenance already in progress", status: deps.getStatus() }, 409);
@@ -153,7 +179,7 @@ export function createHostMaintenanceRoutes(options: HostMaintenanceRoutesDeps =
 
     startInFlight = true;
     void Promise.resolve()
-      .then(() => deps.runCleanup(tiers, confirmed))
+      .then(() => deps.runCleanup(tiers, confirmed, images))
       .catch(() => {})
       .finally(() => {
         startInFlight = false;
