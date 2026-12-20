@@ -49,6 +49,12 @@ Production commands remain separate and must use `docker-compose.yml` with the p
 - `docker compose -f docker-compose.dev.yml config --format json | jq -r '.name'` now returns `dev`.
 - `./test/test-compose-isolation.sh` fails before the safeguard and passes after it.
 - The dev stack is verified through `dev_default` and published ports `8001` and `8081`.
+- V2 validation (2026-12-20): an inherited `ADMIN_PASSWORD` overrode the
+  sentinel `.env.dev` and made the guard report `dev compose did not
+  interpolate ADMIN_PASSWORD from .env.dev`. Run the guard with
+  `env -u ADMIN_PASSWORD bash test/test-compose-isolation.sh` when the
+  parent shell already exports that variable; the sentinel test then passes.
+  `--env-file` does not override an explicitly exported shell variable.
 
 ## V2 Line Isolation (guard extended 2026-10-09; standard names since the `.env` rename)
 
