@@ -168,9 +168,15 @@ RUN rm -rf ~/.bun/install/cache && \
     # discard bundled PE executables from this Linux image (Grype scans them).
     rm -rf ~/.bun/install/global/node_modules/7zip-bin/win && \
     test ! -e ~/.bun/install/global/node_modules/7zip-bin/win && \
-    # Remove cross-platform opencode binaries shipped as optional dependencies.
-    # The container runs linux/amd64 with glibc; baseline/musl stubs are never used.
-    rm -rf ~/.bun/install/global/node_modules/opencode-linux-x64-* && \
+    # Remove @opencode cross-platform stubs in THIS layer so they are never
+    # committed to it (~258M each; runtime uses cli/bin/opencode.exe only).
+    # Not sufficient alone: the later playwright-layer `bun install -g`
+    # restores them (bun re-resolves the global tree on every global
+    # install), so that layer removes them again and carries the gate.
+    rm -rf ~/.bun/install/global/node_modules/opencode-linux-x64-* \
+           ~/.bun/install/global/node_modules/@opencode/cli-linux-x64-baseline \
+           ~/.bun/install/global/node_modules/@opencode/cli-linux-x64-baseline-musl \
+           ~/.bun/install/global/node_modules/@opencode/cli-linux-x64-musl && \
     ln -sf /home/${USERNAME}/.bun/bin/bun /home/${USERNAME}/.bun/bin/node && \
     rm -rf ~/.bun/install/cache
 
@@ -259,7 +265,27 @@ RUN set -eu; \
     echo "gate: chromium=$("$chrome" --version 2>/dev/null)"
 
 RUN bun install -g playwright@${PLAYWRIGHT_VERSION} @playwright/mcp@${PLAYWRIGHT_MCP_VERSION} && \
-    rm -rf ~/.bun/install/cache
+    rm -rf ~/.bun/install/cache && \
+    # Last `bun install -g` in the build: now remove the @opencode
+    # cross-platform stub packages that every global install restores.
+    # @opencode/cli's postinstall.mjs already baked the selected linux/amd64
+    # glibc binary into @opencode/cli/bin/opencode.exe; the baseline/musl
+    # siblings (~258M each) are never referenced at runtime. Both layouts are
+    # covered (pre-2.6 top-level glob + current scoped names). Gates fail the
+    # build loudly if a >100M stub returns; detection compares inodes, not
+    # paths, because cli-linux-x64/bin/opencode is a hardlink to the kept
+    # binary. (2026-12 audit: the old top-level glob alone silently stopped
+    # matching after the scoped rename, and this install itself restored
+    # stubs deleted in an earlier layer — hence removal lives here, last.)
+    rm -rf ~/.bun/install/global/node_modules/opencode-linux-x64-* \
+           ~/.bun/install/global/node_modules/@opencode/cli-linux-x64-baseline \
+           ~/.bun/install/global/node_modules/@opencode/cli-linux-x64-baseline-musl \
+           ~/.bun/install/global/node_modules/@opencode/cli-linux-x64-musl && \
+    test ! -e ~/.bun/install/global/node_modules/@opencode/cli-linux-x64-baseline && \
+    test ! -e ~/.bun/install/global/node_modules/@opencode/cli-linux-x64-baseline-musl && \
+    test ! -e ~/.bun/install/global/node_modules/@opencode/cli-linux-x64-musl && \
+    KEPT_INODE="$(stat -c %i ~/.bun/install/global/node_modules/@opencode/cli/bin/opencode.exe)" && \
+    test -z "$(find ~/.bun/install/global/node_modules/@opencode -type f -size +100M ! -inum "$KEPT_INODE" -print -quit)"
 
 # pw-mcp: 動態解析 Playwright bundled Chromium 路徑並啟動 @playwright/mcp。
 # 用 wrapper 是因為 bundled browser 的 revision 目錄（chromium-<rev>）會隨 Playwright 版本變動，
