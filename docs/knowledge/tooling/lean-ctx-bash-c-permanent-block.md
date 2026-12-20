@@ -38,16 +38,20 @@ Per lean-ctx's own error message: **write the script to a file and execute
 the file** (any of these pass; no `-c` flag):
 
 ```bash
-# 1) Write to a file (heredoc, or your Write/editor tool)
-cat > /tmp/run.sh <<'EOF'
+# 1) Write to a unique temp file (heredoc, or your Write/editor tool).
+#    Never a fixed name like /tmp/run.sh: sessions sharing this container
+#    share /tmp and would overwrite each other's script.
+RUN_SH=$(mktemp /tmp/run.XXXXXX.sh)
+cat > "$RUN_SH" <<'EOF'
 echo "step 1"
 docker ps
 EOF
 
-# 2) Execute the file
-bash /tmp/run.sh                      # ✅ allowed
-sh  /tmp/run.sh                      # ✅ allowed
-chmod +x /tmp/run.sh && /tmp/run.sh  # ✅ allowed
+# 2) Execute the file, then clean up
+bash "$RUN_SH"                      # ✅ allowed
+sh  "$RUN_SH"                       # ✅ allowed
+chmod +x "$RUN_SH" && "$RUN_SH"     # ✅ allowed
+rm -f "$RUN_SH"
 ```
 
 For non-trivial conditional / cross-language logic, prefer the `ctx_execute`

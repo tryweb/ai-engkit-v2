@@ -276,13 +276,17 @@ if [ -n "$LAST_TAG" ]; then
   done
 fi
 
+# Unique temp file per run (never a fixed /tmp name — parallel sessions
+# share one /tmp). Note the printed path; step 5.2's updater reads it.
+CHANGED_DEPS_FILE=$(mktemp /tmp/release-changed-deps.XXXXXX)
 if [ -n "$CHANGED_DEPS" ]; then
-  printf '%b' "$CHANGED_DEPS" > /tmp/release-changed-deps
-  echo "Detected version changes:"
+  printf '%b' "$CHANGED_DEPS" > "$CHANGED_DEPS_FILE"
+  echo "Detected version changes (CHANGED_DEPS_FILE=$CHANGED_DEPS_FILE):"
   printf '%b' "$CHANGED_DEPS"
 else
   echo "No version changes detected in Dockerfile."
-  rm -f /tmp/release-changed-deps
+  rm -f "$CHANGED_DEPS_FILE"
+  CHANGED_DEPS_FILE=""
 fi
 ```
 
@@ -321,21 +325,28 @@ if [ -n "$COMMITS_SINCE_TAG" ]; then
   [ -n "$REMOVED" ]  && CATEGORIZED_COMMITS="${CATEGORIZED_COMMITS}### Removed\n${REMOVED}\n\n"
   [ -n "$DOCS" ]     && CATEGORIZED_COMMITS="${CATEGORIZED_COMMITS}### Documentation\n${DOCS}\n\n"
   [ -n "$CHANGED" ]  && CATEGORIZED_COMMITS="${CATEGORIZED_COMMITS}### Changed\n${CHANGED}\n\n"
-  printf '%b' "$CATEGORIZED_COMMITS" > /tmp/release-git-log-commits
+  GIT_LOG_FILE=$(mktemp /tmp/release-git-log-commits.XXXXXX)
+  printf '%b' "$CATEGORIZED_COMMITS" > "$GIT_LOG_FILE"
+  echo "GIT_LOG_FILE=$GIT_LOG_FILE"
 fi
 ```
 
-Run the CHANGELOG updater:
+Run the CHANGELOG updater. Pass the `CHANGED_DEPS_FILE` path printed by
+step 5.1 and the `GIT_LOG_FILE` path printed by step 5.2 (empty string when
+a step printed none; when all steps run in one shell the variables are
+already set). The updater deletes both temp files after reading them:
 
 ```bash
 NEXT_VERSION="v$(echo "$VERSION" | sed 's/v//')"
 TODAY="$(date -u +%Y-%m-%d)"
 CHANGELOG="docs/CHANGELOG.md"
 
-python3 - "$CHANGELOG" "$NEXT_VERSION" "$TODAY" <<'PYEOF'
+python3 - "$CHANGELOG" "$NEXT_VERSION" "$TODAY" "${CHANGED_DEPS_FILE:-}" "${GIT_LOG_FILE:-}" <<'PYEOF'
 import re, sys, os
 
 changelog_path, version, date = sys.argv[1:4]
+changed_deps_path = sys.argv[4] if len(sys.argv) > 4 else ''
+git_log_path = sys.argv[5] if len(sys.argv) > 5 else ''
 version_no_v = version.lstrip('v')
 repo = 'https://github.com/tryweb/ai-engkit-v2'
 
@@ -363,23 +374,33 @@ content = re.sub(
 
 # 4. Read auto-detected changes from step 5.1
 changed_deps = ''
-try:
-    with open('/tmp/release-changed-deps') as f:
-        deps = f.read().strip()
-        if deps:
-            changed_deps = '### Changed\n' + deps
-except (FileNotFoundError, IOError):
-    pass
+if changed_deps_path:
+    try:
+        with open(changed_deps_path) as f:
+            deps = f.read().strip()
+            if deps:
+                changed_deps = '### Changed\n' + deps
+    except (FileNotFoundError, IOError):
+        pass
+    try:
+        os.unlink(changed_deps_path)
+    except OSError:
+        pass
 
 # 5. Read auto-generated git log commits (fallback when [Unreleased] is empty)
 git_log_commits = ''
-try:
-    with open('/tmp/release-git-log-commits') as f:
-        gc = f.read().strip()
-        if gc:
-            git_log_commits = gc
-except (FileNotFoundError, IOError):
-    pass
+if git_log_path:
+    try:
+        with open(git_log_path) as f:
+            gc = f.read().strip()
+            if gc:
+                git_log_commits = gc
+    except (FileNotFoundError, IOError):
+        pass
+    try:
+        os.unlink(git_log_path)
+    except OSError:
+        pass
 
 # 6. Build new version section:
 #    - Use [Unreleased] content if present

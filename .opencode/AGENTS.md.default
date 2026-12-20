@@ -136,19 +136,26 @@ command gating. **Interpreter inline-code execution is permanently blocked**:
   gate globally for every command).
 
 **To run a multi-step or dynamically-generated script, do NOT wrap it in
-`bash -c`. Write it to a file and execute the file** (all of these pass):
+`bash -c`. Write it to a file and execute the file** (all of these pass).
+Always create the script with `mktemp` (random suffix) — never a fixed name
+like `/tmp/run.sh`: every project/session in the container shares one `/tmp`,
+so a fixed name lets parallel sessions overwrite each other's script before
+it runs:
 
 ```bash
-# 1) Write the script to a file (heredoc, or your Write/editor tool)
-cat > /tmp/run.sh <<'EOF'
+# 1) Create a unique temp script file, then write the script to it
+#    (heredoc, or your Write/editor tool)
+RUN_SH=$(mktemp /tmp/run.XXXXXX.sh)
+cat > "$RUN_SH" <<'EOF'
 echo "step 1"
 docker ps
 EOF
 
-# 2) Execute the file (no -c flag)
-bash /tmp/run.sh                      # ✅ allowed
-sh  /tmp/run.sh                      # ✅ allowed
-chmod +x /tmp/run.sh && /tmp/run.sh  # ✅ allowed
+# 2) Execute the file (no -c flag), then clean up
+bash "$RUN_SH"                      # ✅ allowed
+sh  "$RUN_SH"                       # ✅ allowed
+chmod +x "$RUN_SH" && "$RUN_SH"     # ✅ allowed
+rm -f "$RUN_SH"
 ```
 
 For non-trivial conditional / cross-language logic, prefer the **`ctx_execute`**

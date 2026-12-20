@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { execInAiDev, type ExecResult } from "./docker";
 
 export type GhCommand = (command: string, timeoutMs: number) => Promise<ExecResult>;
@@ -178,20 +179,31 @@ export async function startDeviceFlow(command: GhCommand = execInAiDev): Promise
   // or update `.github/workflows/*`, so pushing CI changes fails with
   // "refusing to allow an OAuth App to create or update workflow ... without
   // `workflow` scope". `--scopes` is additive to the default set.
+  // Per-flow unique log path: every project/session in this container shares
+  // one /tmp, so a fixed name would let concurrent device flows overwrite
+  // each other's log. Generated here (not via shell mktemp) because the path
+  // must survive across the separate `docker exec` calls below.
+  const logPath = `/tmp/gh-device.${process.pid}.${randomUUID()}.log`;
+  const cleanup = () => command(`rm -f ${logPath}`, 5_000);
   await command(
-    "nohup sh -c 'gh auth login --web --hostname github.com --scopes workflow >/tmp/gh-device.log 2>&1 &' && sleep 1 && cat /tmp/gh-device.log 2>/dev/null || true",
+    `nohup sh -c 'gh auth login --web --hostname github.com --scopes workflow >${logPath} 2>&1 &' && sleep 1 && cat ${logPath} 2>/dev/null || true`,
     10_000,
   );
 
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    const read = await command("cat /tmp/gh-device.log 2>/dev/null || true", 5_000);
+    const read = await command(`cat ${logPath} 2>/dev/null || true`, 5_000);
     const info = parseDeviceFlowOutput(read.stdout || read.stderr);
-    if (info.device_code !== "") return info;
+    if (info.device_code !== "") {
+      await cleanup();
+      return info;
+    }
     await Bun.sleep(500);
   }
 
-  const last = await command("cat /tmp/gh-device.log 2>/dev/null || true", 5_000);
-  return parseDeviceFlowOutput(last.stdout || last.stderr);
+  const last = await command(`cat ${logPath} 2>/dev/null || true`, 5_000);
+  const info = parseDeviceFlowOutput(last.stdout || last.stderr);
+  await cleanup();
+  return info;
 }
 
 export async function logoutGh(command: GhCommand = execInAiDev): Promise<void> {

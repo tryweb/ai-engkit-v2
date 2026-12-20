@@ -101,6 +101,24 @@ describe("gh device flow", () => {
     expect(loginCommand).toContain("gh auth login --web --hostname github.com --scopes workflow");
   });
 
+  test("uses a per-flow unique log path so concurrent flows cannot overwrite each other", async () => {
+    const commands: string[] = [];
+    const run = async () => {
+      commands.length = 0;
+      await startDeviceFlow(fakeCommand((command) => {
+        commands.push(command);
+        return { stdout: "one-time code: ABCD-1234\nhttps://github.com/login/device" };
+      }));
+      return [...commands];
+    };
+    const first = await run();
+    const second = await run();
+    const extract = (cmds: string[]) => cmds.join(" ").match(/\/tmp\/gh-device\.[^\s'"]+\.log/)?.[0] ?? "";
+    expect(first.join(" ")).not.toContain("/tmp/gh-device.log");
+    expect(extract(first)).not.toBe("");
+    expect(extract(second)).not.toBe(extract(first));
+  });
+
   test("parses the device code and verification URI from the CLI output", async () => {
     const output = "To complete authentication, open the URL and enter the code.\nFirst copy your one-time code: ABCD-1234\nOpen this URL: https://github.com/login/device";
     const info = await startDeviceFlow(fakeCommand(() => ({ stdout: output })));

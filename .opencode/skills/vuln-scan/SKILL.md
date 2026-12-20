@@ -142,19 +142,23 @@ gh api -X PATCH repos/tryweb/ai-engkit-v2/code-scanning/alerts/{number} \
 **Manual batch dismissal (with progress):**
 
 ```bash
-# 1. Save all open alert numbers
+# 1. Save all open alert numbers to a unique temp file (never a fixed
+#    /tmp/alerts.json — parallel sessions share one /tmp)
+ALERTS_FILE=$(mktemp /tmp/alerts.XXXXXX.json)
 gh api repos/tryweb/ai-engkit-v2/code-scanning/alerts --paginate \
   --jq '[.[] | select(.state == "open") | .number]' \
-  2>/dev/null | jq -s 'add' > /tmp/alerts.json
+  2>/dev/null | jq -s 'add' > "$ALERTS_FILE"
 
 # 2. Dismiss in parallel (xargs -P 8)
-jq -r '.[]' /tmp/alerts.json | xargs -P 8 -I {} sh -c '
+jq -r '.[]' "$ALERTS_FILE" | xargs -P 8 -I {} sh -c '
   gh api -X PATCH "repos/tryweb/ai-engkit-v2/code-scanning/alerts/{}" \
     -f state="dismissed" \
     -f dismissed_reason="won t fix" \
     -f dismissed_comment="Container image scan accepted risk" \
     --silent 2>/dev/null && echo "OK:{}" || echo "FAIL:{}"
 '
+
+rm -f "$ALERTS_FILE"
 
 # 3. Verify
 .opencode/scripts/vuln-scan.sh verify
