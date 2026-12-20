@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+### Fixed
+- Dual-layout hosts (V2 `.v2` pair beside the untouched V1 standard pair): the bind transform in `upgrade-v2.sh` and the Admin UI upgrade (`transformComposeBindsForLegacySources`) now also bind `./.env.v2` at `/opt/ai-engkit/.env.v2` inside ai-admin (keeping the existing `.env` target the Admin code reads) and flip ai-dev's `env_file` to `required: true`. Previously the transformed `env_file` path (`.env.v2`) could not be resolved from inside ai-admin — where only the `.env` target existed — and `required: false` made Compose silently drop the whole `env_file`, so any Admin-initiated recreate (nightly DB maintenance, env-editor restart, UI upgrade) produced an ai-dev without `OPENCHAMBER_UI_PASSWORD` that crash-looped refusing the LAN bind. Hosts already upgraded with the old transform heal by re-running the host `upgrade-v2.sh` once (it recreates ai-admin with the new mount); adding the single `./.env.v2:/opt/ai-engkit/.env.v2:rw` line to `docker-compose.v2.yml` ai-admin volumes plus a host-side recreate is an equivalent manual fix.
 
 ## [2.2.4] - 2026-12-20
 

@@ -294,9 +294,19 @@ standard_pair_is_v1() {
 }
 # Rewrite the bind/env sources of an upstream (standard-name) compose base
 # in place ($1) to the legacy .v2 source names, for dual-layout installs
-# whose on-disk V2 pair keeps those names. Only host-side sources change;
-# the in-container targets (/opt/ai-engkit/.env, /opt/ai-engkit/compose.yml)
-# stay exactly as upstream defines them, so the Admin mounts line up.
+# whose on-disk V2 pair keeps those names. The in-container targets
+# (/opt/ai-engkit/.env, /opt/ai-engkit/compose.yml) stay exactly as upstream
+# defines them, so the Admin mounts line up. Two details keep Admin-initiated
+# recreates (which run Compose from inside ai-admin against
+# /opt/ai-engkit/compose.yml) from losing ai-dev's env_file:
+#   * the env bind is duplicated at the .env.v2 target, because the rewritten
+#     env_file path (.env.v2) resolves against /opt/ai-engkit there, where
+#     only the .env target existed before; the .env target stays because the
+#     Admin code hardcodes /opt/ai-engkit/.env.
+#   * env_file becomes required: true (dual detection already guarantees
+#     .env.v2 exists on the host), so a missing in-container file fails the
+#     recreate loudly instead of silently dropping every env_file variable
+#     and crash-looping ai-dev without OPENCHAMBER_UI_PASSWORD.
 transform_compose_binds_for_dual_layout() {
     # Returns non-zero on failure so callers can refuse with their own
     # cleanup (e.g. removing a partially staged overlay base).
@@ -304,7 +314,8 @@ transform_compose_binds_for_dual_layout() {
     tmp=$(mktemp) || return 1
     if sed \
         -e 's|^\([[:space:]]*- path:[[:space:]]*\)\.env$|\1.env.v2|' \
-        -e 's|^\([[:space:]]*- \)\./\.env:/opt/ai-engkit/\.env:|\1./.env.v2:/opt/ai-engkit/.env:|' \
+        -e 's|^\([[:space:]]*required:[[:space:]]*\)false$|\1true|' \
+        -e 's|^\([[:space:]]*- \)\./\.env:/opt/ai-engkit/\.env:\(.*\)$|\1./.env.v2:/opt/ai-engkit/.env:\2\n\1./.env.v2:/opt/ai-engkit/.env.v2:\2|' \
         -e 's|^\([[:space:]]*- \)\./docker-compose\.yml:/opt/ai-engkit/compose\.yml:|\1./docker-compose.v2.yml:/opt/ai-engkit/compose.yml:|' \
         "$target" > "$tmp" && cat "$tmp" > "$target"; then
         rm -f "$tmp"

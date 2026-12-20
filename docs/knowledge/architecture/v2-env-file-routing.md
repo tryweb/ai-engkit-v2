@@ -62,6 +62,28 @@ no alias to forget and no second entry to keep in sync; a missing file in
 either context is a single obvious absence instead of a silent partial
 load.
 
+## Dual-Layout Exception (V1-Switched Directories)
+
+A directory switched from V1 by `upgrade.sh --to-v2` keeps the V2 pair as
+`docker-compose.v2.yml` + `.env.v2` beside the untouched V1 `.env`. There
+the single-filename property cannot hold on the host side, so the
+dual-layout transform (`transform_compose_binds_for_dual_layout` in
+`upgrade-v2.sh`, mirrored by `transformComposeBindsForLegacySources` in
+`src/admin/lib/upgrade.ts`) rewrites the fetched standard-name base:
+
+- `env_file` path `.env` → `.env.v2`, and `required: false` → `true`
+  (dual detection guarantees `.env.v2` exists on the host; a missing
+  in-container file must fail the recreate loudly, not silently drop
+  every `env_file` variable — the failure that crash-looped ai-dev
+  without `OPENCHAMBER_UI_PASSWORD`, issue #1).
+- ai-admin binds the same host file at **both** targets:
+  `./.env.v2:/opt/ai-engkit/.env:rw` (the Admin code's hardcoded path)
+  **and** `./.env.v2:/opt/ai-engkit/.env.v2:rw` (so the rewritten
+  `env_file` resolves when Compose runs from inside ai-admin against
+  `/opt/ai-engkit/compose.yml`).
+
+Standard and legacy-converted layouts are untouched by this exception.
+
 ## Side Effects / Tradeoffs
 
 - `entrypoint.d/00-fix-perms.sh` touches only `/opt/ai-engkit/.env`.

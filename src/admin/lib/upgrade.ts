@@ -83,10 +83,15 @@ export function upstreamEnvExamplePath(): string {
  * code fetches uses the standard sources (./.env, ./docker-compose.yml);
  * writing it verbatim there would point the binds at the V1 files. When the
  * existing compose file already uses the legacy sources, rewrite the same
- * three source lines in the fetched text (targets unchanged) — the exact
- * transform the host upgrade-v2.sh applies for dual layouts. Standard
- * installs (existing file uses standard sources) are passed through
- * unchanged, as is every install whose compose file cannot be read.
+ * source lines in the fetched text (targets unchanged) — the exact
+ * transform the host upgrade-v2.sh applies for dual layouts. The env bind
+ * is additionally duplicated at the .env.v2 target and env_file flips to
+ * required: true, so an Admin-initiated recreate (Compose run from inside
+ * ai-admin, where the rewritten .env.v2 env_file resolves against
+ * /opt/ai-engkit) cannot silently lose ai-dev's env_file variables; the
+ * .env target stays because the Admin code hardcodes /opt/ai-engkit/.env.
+ * Standard installs (existing file uses standard sources) are passed
+ * through unchanged, as is every install whose compose file cannot be read.
  */
 export function composeUsesLegacyBindSources(content: string): boolean {
   return (
@@ -98,7 +103,11 @@ export function composeUsesLegacyBindSources(content: string): boolean {
 export function transformComposeBindsForLegacySources(content: string): string {
   return content
     .replace(/^(\s*- path:\s*)\.env$/gm, "$1.env.v2")
-    .replace(/^(\s*- )\.\/\.env:(\/opt\/ai-engkit\/\.env:)/gm, "$1./.env.v2:$2")
+    .replace(/^(\s*required:\s*)false$/gm, "$1true")
+    .replace(
+      /^(\s*- )\.\/\.env:(\/opt\/ai-engkit\/\.env:)(.*)$/gm,
+      "$1./.env.v2:$2$3\n$1./.env.v2:/opt/ai-engkit/.env.v2:$3",
+    )
     .replace(
       /^(\s*- )\.\/docker-compose\.yml:(\/opt\/ai-engkit\/compose\.yml:)/gm,
       "$1./docker-compose.v2.yml:$2",

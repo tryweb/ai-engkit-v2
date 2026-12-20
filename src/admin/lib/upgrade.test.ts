@@ -308,6 +308,7 @@ describe("dual-layout bind adaptation", () => {
     "    image: ghcr.io/tryweb/ai-engkit-v2:latest",
     "    env_file:",
     "      - path: .env",
+    "        required: false",
     "  ai-admin:",
     "    volumes:",
     "      - ./.env:/opt/ai-engkit/.env:rw",
@@ -333,11 +334,16 @@ describe("dual-layout bind adaptation", () => {
     expect(composeUsesLegacyBindSources("services:\n  ai-dev:\n    image: x\n")).toBe(false);
   });
 
-  test("transform rewrites the three host sources, keeps targets, and is idempotent", () => {
+  test("transform rewrites the host sources, duplicates the env bind at the .env.v2 target, requires env_file, and is idempotent", () => {
     const transformed = transformComposeBindsForLegacySources(STANDARD_FETCHED);
     expect(transformed).toContain("- path: .env.v2\n");
     expect(transformed).toContain("- ./.env.v2:/opt/ai-engkit/.env:rw\n");
+    // The env_file path (.env.v2) must also resolve inside ai-admin, where
+    // Admin-initiated recreates run Compose against /opt/ai-engkit.
+    expect(transformed).toContain("- ./.env.v2:/opt/ai-engkit/.env.v2:rw\n");
     expect(transformed).toContain("- ./docker-compose.v2.yml:/opt/ai-engkit/compose.yml:rw\n");
+    expect(transformed).toContain("required: true");
+    expect(transformed).not.toContain("required: false");
     expect(transformed).not.toContain("- ./.env:");
     expect(transformed).not.toContain("- ./docker-compose.yml:");
     expect(transformComposeBindsForLegacySources(transformed)).toBe(transformed);
@@ -358,8 +364,10 @@ describe("dual-layout bind adaptation", () => {
       expect(await runUpgrade(world.deps)).toBe(true);
       const written = readFileSync(world.composeFile, "utf-8");
       expect(written).toContain("- ./.env.v2:/opt/ai-engkit/.env:rw\n");
+      expect(written).toContain("- ./.env.v2:/opt/ai-engkit/.env.v2:rw\n");
       expect(written).toContain("- ./docker-compose.v2.yml:/opt/ai-engkit/compose.yml:rw\n");
       expect(written).toContain("- path: .env.v2\n");
+      expect(written).toContain("required: true");
       expect(written).not.toContain("- ./.env:");
     } finally {
       world.cleanup();

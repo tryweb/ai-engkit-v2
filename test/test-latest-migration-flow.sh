@@ -57,6 +57,7 @@ services:
     image: fixture/new-repo:${AI_ENGKIT_VERSION:-latest}
     env_file:
       - path: .env
+        required: false
   ai-admin:
     image: fixture/new-repo:${AI_ENGKIT_VERSION:-latest}
     volumes:
@@ -175,6 +176,14 @@ for mode in base overlay; do
     grep -q 'fixture/new-repo:\${AI_ENGKIT_VERSION:-latest}' "$D/docker-compose.yml" &&
       pass "$mode compose keeps dynamic version tag" || fail "$mode compose interpolation missing"
   fi
+  # Standard layout never gets the dual transform: env_file stays optional
+  # and no .env.v2 target mount appears.
+  if [ "$mode" = base ] && grep -Fq 'required: false' "$D/docker-compose.yml" \
+     && ! grep -Fq -- '/opt/ai-engkit/.env.v2' "$D/docker-compose.yml"; then
+    pass "$mode keeps optional standard env_file untouched"
+  elif [ "$mode" = base ]; then
+    fail "$mode standard env_file was dual-transformed"
+  fi
 done
 
 # Legacy old-repository layout: backup first, convert filenames to the
@@ -220,7 +229,9 @@ grep -qx 'AI_ENGKIT_VERSION=latest' "$D/.env.v2" \
   && pass "dual-base migrates old-repository pin to latest in .env.v2" || fail "dual-base pin migration missing"
 grep -q 'fixture/new-repo:' "$D/docker-compose.v2.yml" \
   && grep -Fq -- '- ./.env.v2:/opt/ai-engkit/.env:rw' "$D/docker-compose.v2.yml" \
+  && grep -Fq -- '- ./.env.v2:/opt/ai-engkit/.env.v2:rw' "$D/docker-compose.v2.yml" \
   && grep -Fq -- '- path: .env.v2' "$D/docker-compose.v2.yml" \
+  && grep -Fq 'required: true' "$D/docker-compose.v2.yml" \
   && grep -Fq -- '- ./docker-compose.v2.yml:/opt/ai-engkit/compose.yml:rw' "$D/docker-compose.v2.yml" \
   && pass "dual-base downloads new compose with binds transformed to .v2 sources" || fail "dual-base bind transform missing"
 { grep -Fq -- '-f docker-compose.v2.yml pull' "$D/docker.log"; } \
@@ -250,6 +261,8 @@ grep -qx 'AI_ENGKIT_VERSION=v2.2.2' "$D/.env.v2" \
   && pass "dual-overlay preserves new-repository pin" || fail "dual-overlay rewrote new-repository pin"
 grep -q 'fixture/new-repo:' "$D/admin-data-v2/upgrade-base.yml" \
   && grep -Fq -- '- ./.env.v2:/opt/ai-engkit/.env:rw' "$D/admin-data-v2/upgrade-base.yml" \
+  && grep -Fq -- '- ./.env.v2:/opt/ai-engkit/.env.v2:rw' "$D/admin-data-v2/upgrade-base.yml" \
+  && grep -Fq 'required: true' "$D/admin-data-v2/upgrade-base.yml" \
   && pass "dual-overlay staged base uses new repository with .v2 binds" || fail "dual-overlay staged base wrong"
 grep -q 'fixture/new-repo:' "$D/docker-compose.v2.yml" \
   && grep -Fq -- '- ./docker-compose.v2.yml:/opt/ai-engkit/compose.yml:rw' "$D/docker-compose.v2.yml" \
