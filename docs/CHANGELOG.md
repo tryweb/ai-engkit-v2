@@ -1,6 +1,22 @@
 ## [Unreleased]
 
 
+## [2.2.4] - 2026-12-20
+
+### Added
+- Bump OpenCode CLI 2.6.5, lean-ctx 3.12.25, Marksman 2026-12-18
+- Manage unused project images across Docker host
+- Prompt for real passwords and gate on service health
+
+### Documentation
+- Note compose isolation shell env precedence
+- Align repository guidance with V2 runtime
+
+### Changed
+- Upgrade OpenCode from 2.6.4 to 2.6.5.
+- Upgrade Marksman from 2026-02-08 to 2026-12-18.
+- Upgrade lean-ctx from 3.12.24 to 3.12.25.
+
 ## [2.2.3] - 2026-12-19
 
 ### Added
@@ -2936,7 +2952,8 @@
 
 ## Format
 
-[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.3...HEAD
+[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.4...HEAD
+[2.2.4]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.3...v2.2.4
 [2.2.3]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.2...v2.2.3
 [2.2.2]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.1...v2.2.2
 [2.2.1]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.0...v2.2.1
