@@ -1,6 +1,17 @@
 ## [Unreleased]
 
 
+## [2.2.8] - 2026-12-21
+
+### Changed
+- Accept a public HTTPS Admin origin or `/google-docs` URL and normalize it to the Google OAuth callback when saved.
+
+### Fixed
+- Render the Google OAuth URL input at full width on desktop and mobile.
+
+### Documentation
+- Clarify supported public HTTPS URL formats and callback conversion.
+
 ## [2.2.7] - 2026-12-21
 
 ### Added
@@ -2996,7 +3007,8 @@
 
 ## Format
 
-[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.7...HEAD
+[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.8...HEAD
+[2.2.8]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.7...v2.2.8
 [2.2.7]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.6...v2.2.7
 [2.2.6]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.5...v2.2.6
 [2.2.5]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.4...v2.2.5
