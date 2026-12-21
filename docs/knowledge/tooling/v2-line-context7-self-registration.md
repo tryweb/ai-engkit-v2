@@ -124,7 +124,8 @@ formats *inside one agent* silently drops one of them.
   with no leftover legacy `mcp` keys.
 - Logs / observed behavior (against the running `ai-engkit-v2dev` container,
   applying exactly the entrypoint merge, then restoring):
-  - `jq -c '.mcp|keys|sort'` → `["codegraph","lean-ctx","playwright","servers"]`
+  - `jq -c '.mcp|keys|sort'` → `["codegraph","lean-ctx","playwright","servers"]` (at that time; `google-docs` joined the list in Dec 2026 — see next bullet)
+  - **MCP inventory maintenance (2026-12-21, google-docs addition):** `test/test-v2.sh` cell2 asserts the exact sorted `.mcp` keys list (`jq -c '.mcp | keys | sort'` equals a literal JSON array). Adding/removing a server in `02-init-config.sh` MUST update that literal in the same commit, plus add presence/allow-rule/binary assertions for the new server next to the context7/lean-ctx ones; otherwise cell2 dies silently (`set -e` + `[ ... = ... ]` test, no FAIL line — the log just stops after the previous PASS). CI run `50704310778` hit exactly this after the typecheck fix; fixed in `4b90c9b`, after which the keys are `["codegraph","google-docs","lean-ctx","playwright","servers"]`.
   - `opencode mcp list` (from the project dir) → `○ context7 pending`, then
     `✓ context7 connected` on the next attempt.
   - `curl -X POST https://mcp.context7.com/mcp` `initialize` → `http_code=200`.

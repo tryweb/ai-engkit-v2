@@ -66,6 +66,17 @@ code answers 200 in ~0.5s; the old bare `glab auth status` hangs
 (~30s on affected networks, fast 401 elsewhere — environment-dependent,
 which is exactly why the empty host must never be probed).
 
+## Redeploy-verify loop (used 2026-12-21 for the Google OAuth change)
+
+Rebuilding/redeploying an already-running dev stack from inside the prod ai-dev container:
+
+- The original bring-up used an extra compose override file (`/tmp/opencode/admin-bind-override.yml`, recorded in the admin container's `com.docker.compose.project.config_files` label) that is **not durable** across sessions — recreate it from the running container's actual mounts (`docker inspect` `.Mounts`) before re-running `up`, using `volumes: !override` with the volume + `./extensions` bind + socket exactly as currently mounted. A plain two-file `up` would also work when the host paths exist, but it silently changes the topology from the one that was proven.
+- Tag the freshly built image to the dev image name (`docker tag <built> ai-engkit-ai-v2dev`) and `up -d` without `--build` to avoid the buildx `v2-b` builder requirement above; plain `docker build` from inside the container works via the DooD socket.
+- Run compose with `env -u ADMIN_PASSWORD ...`: the ambient prod `ADMIN_PASSWORD` in the ai-dev shell wins interpolation over `--env-file .env.dev`, which breaks `test/test-compose-isolation.sh` locally (sentinel mismatch) and can leak the prod password into dev interpolation. CI runners have no ambient value, so this only bites in-container runs.
+- The dev Admin's effective password comes from the persisted `/opt/ai-engkit/.env` inside the `admin-data-v2dev` volume (seeded at first bring-up; `testadmin123` on this instance), **not** from `.env.dev` — `lib/auth.ts` reads the env file per request and it takes precedence over process env. If login fails with the `.env.dev` value, read which password the volume file holds instead of debugging interpolation.
+- Verify MCP registration from inside dev ai-dev with `docker exec -w /home/devuser/workspace ai-engkit-v2dev opencode mcp list` — project-scoped discovery (same quirk as the context7 entry); from `$HOME` it prints "No MCP servers configured".
+- Networking: sibling ports are unreachable via `localhost` from the prod container; use the `v2dev_default` network gateway IP with the host-mapped port (8083), as in Verification above.
+
 ## Side Effects / Tradeoffs
 
 - `.env` is gitignored — safe to keep for dev, never commit.
