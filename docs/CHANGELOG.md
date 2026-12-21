@@ -1,6 +1,19 @@
 ## [Unreleased]
 
 
+## [2.2.7] - 2026-12-21
+
+### Added
+- Support a configurable HTTPS Google OAuth callback for reverse-proxy deployments while retaining the localhost/manual flow.
+- Open Google authorization in a new browser tab and preserve the Admin page.
+
+### Fixed
+- Probe OpenChamber's `/health` endpoint when determining ai-dev health.
+- Prevent dashboard pills and badges from compressing and wrapping mid-word.
+
+### Documentation
+- Add the Google authentication operator guide and reverse-proxy setup.
+
 ## [2.2.6] - 2026-12-21
 
 ### Added
@@ -2983,7 +2996,8 @@
 
 ## Format
 
-[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.6...HEAD
+[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.7...HEAD
+[2.2.7]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.6...v2.2.7
 [2.2.6]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.5...v2.2.6
 [2.2.5]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.4...v2.2.5
 [2.2.4]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.3...v2.2.4
