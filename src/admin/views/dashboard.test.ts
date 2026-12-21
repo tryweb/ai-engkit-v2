@@ -246,6 +246,8 @@ describe("dashboard polish — dev Latest hidden and AI Runtime header removed",
     expect(html).toContain('id="ai-dev-uptime-summary"');
     expect(html).toContain('id="ai-dev-uptime-container"');
     expect(html).toContain('id="ai-dev-health"');
+    expect(html).toContain('class="container-status__row"');
+    expect(html).toContain("container-status__uptime");
     expect(html).toContain('id="db-space-estimate-status"');
     expect(html).toContain("DB-only estimate (DB file size + 20% margin)");
     expect(html).toContain("The actual prod gate is authoritative.");

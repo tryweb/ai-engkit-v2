@@ -247,9 +247,9 @@ const DashboardContent: FC<{ data: DashboardData }> = ({ data }) => {
       <div class="dashboard__ops-row">
         <div class="card">
           <h3>Container Status</h3>
-          <div class="flex items-center gap-2">
+          <div class="container-status__row">
             <span class={`badge ${isRunning ? "badge-success" : "badge-danger"}`}>{data.container_status}</span>
-            <span id="ai-dev-uptime-container" class="text-sm text-muted">Uptime: {data.uptime_seconds != null ? `${Math.floor(data.uptime_seconds / 60)}m` : "unknown"}</span>
+            <span id="ai-dev-uptime-container" class="text-sm text-muted container-status__uptime">Uptime: {data.uptime_seconds != null ? `${Math.floor(data.uptime_seconds / 60)}m` : "unknown"}</span>
             <span id="ai-dev-health" class="status-pill status-pill--neutral">health unknown</span>
           </div>
           {isRunning && (
@@ -723,7 +723,7 @@ const DashboardContent: FC<{ data: DashboardData }> = ({ data }) => {
               if (healthPill) {
                 var healthTone = health.status === "healthy" ? "success" : health.status === "unhealthy" ? "danger" : "neutral";
                 healthPill.className = "status-pill status-pill--" + healthTone;
-                healthPill.textContent = health.status === "unknown" ? "health unknown" : "health " + health.status + (typeof health.http_code === "number" ? " · HTTP " + health.http_code : "") + (typeof health.latency_ms === "number" ? " · " + health.latency_ms + "ms" : "");
+                healthPill.textContent = health.status === "unknown" ? "health unknown" : health.status + (typeof health.http_code === "number" ? " · HTTP " + health.http_code : "") + (typeof health.latency_ms === "number" ? " · " + health.latency_ms + "ms" : "");
               }
               if (s.leanctx) {
                 setCard("metric-memory", fmtInt(s.leanctx.totalMemoryFacts), fmtInt(s.leanctx.projectsWithFacts) + " projects with facts", fmtInt(s.leanctx.healthCoverage) + " projects with health score");
