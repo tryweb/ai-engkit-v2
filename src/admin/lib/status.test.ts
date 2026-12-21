@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { collectStatus, type StatusDeps } from "./status";
+import { collectStatus, probeAiDevHealth, type StatusDeps } from "./status";
 import type { ExecResult } from "./docker";
 import { getGlabAuthStatus } from "./glab-auth";
 import {
@@ -252,5 +252,76 @@ describe("collectStatus", () => {
     const status = await collectStatus(deps);
     expect(status.glab_auth).toBe("not authenticated");
     expect(seen.some((command) => command.startsWith("glab auth status"))).toBe(false);
+  });
+
+  test("uses the default probe against the OpenChamber health endpoint inside ai-dev", async () => {
+    const deps = makeDeps();
+    const baseExec = deps.execInAiDev;
+    deps.execInAiDev = async (command: string, timeoutMs: number) => {
+      if (command.includes("127.0.0.1:3000/health")) {
+        expect(command).not.toContain("4096");
+        return ok('{"status":"ok","openCodeRunning":true,"isOpenCodeReady":true}\n200 0.012');
+      }
+      return baseExec(command, timeoutMs);
+    };
+    const status = await collectStatus(deps);
+    expect(status.ai_dev_health).toEqual({ status: "healthy", http_code: 200, latency_ms: 12 });
+  });
+});
+
+describe("probeAiDevHealth", () => {
+  const execReturning = (result: ExecResult) => async () => result;
+
+  test("targets OpenChamber :3000/health, not the dead :4096/health", async () => {
+    let seen = "";
+    await probeAiDevHealth(async (command: string) => {
+      seen = command;
+      return ok('{"status":"ok","openCodeRunning":true,"isOpenCodeReady":true}\n200 0.008');
+    });
+    expect(seen).toContain("http://127.0.0.1:3000/health");
+    expect(seen).not.toContain("4096");
+  });
+
+  test("reports healthy from a 200 ok body with HTTP code and latency", async () => {
+    const health = await probeAiDevHealth(
+      execReturning(ok('{"status":"ok","openCodeRunning":true,"isOpenCodeReady":true}\n200 0.0123')),
+    );
+    expect(health).toEqual({ status: "healthy", http_code: 200, latency_ms: 12 });
+  });
+
+  test("reports unhealthy when OpenChamber is up but OpenCode is not ready", async () => {
+    const health = await probeAiDevHealth(
+      execReturning(ok('{"status":"ok","openCodeRunning":false,"isOpenCodeReady":false}\n200 0.004')),
+    );
+    expect(health).toEqual({ status: "unhealthy", http_code: 200, latency_ms: 4 });
+  });
+
+  test("reports unhealthy when the health body status is not ok", async () => {
+    const health = await probeAiDevHealth(execReturning(ok('{"status":"starting"}\n200 0.004')));
+    expect(health.status).toBe("unhealthy");
+  });
+
+  test("reports unhealthy on a non-2xx HTTP response", async () => {
+    const health = await probeAiDevHealth(execReturning(ok('{"status":"error"}\n503 0.024')));
+    expect(health).toEqual({ status: "unhealthy", http_code: 503, latency_ms: 24 });
+  });
+
+  test("keeps the HTTP-only verdict for a non-JSON 2xx body", async () => {
+    const health = await probeAiDevHealth(execReturning(ok("<!doctype html>\n200 0.002")));
+    expect(health).toEqual({ status: "healthy", http_code: 200, latency_ms: 2 });
+  });
+
+  test("reports unknown when curl cannot connect (transport failure)", async () => {
+    const health = await probeAiDevHealth(
+      execReturning({ stdout: "\n000 0.000167", stderr: "Failed to connect", exitCode: 7 }),
+    );
+    expect(health).toEqual({ status: "unknown", http_code: null, latency_ms: null });
+  });
+
+  test("reports unknown when the exec itself fails", async () => {
+    const health = await probeAiDevHealth(async () => {
+      throw new Error("docker exec unavailable");
+    });
+    expect(health).toEqual({ status: "unknown", http_code: null, latency_ms: null });
   });
 });

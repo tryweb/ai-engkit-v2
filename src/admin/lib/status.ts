@@ -219,21 +219,64 @@ export async function collectStatus(overrides: Partial<StatusDeps> = {}): Promis
   };
 }
 
-async function probeAiDevHealth(exec: StatusDeps["execInAiDev"]): Promise<AiDevHealth> {
+/**
+ * Probe ai-dev liveness via the OpenChamber server inside ai-dev.
+ *
+ * The old probe hit `http://127.0.0.1:4096/health`, which never exists in
+ * the V2 runtime: the managed OpenCode server listens on a dynamic port
+ * (discovered from the managed-opencode registry JSON files,
+ * e.g. 36587/46235 on live stacks) and the V2 `opencode serve` has no
+ * `/health` JSON route (unknown paths fall back to the SPA HTML). Curl
+ * therefore always failed to connect and the dashboard permanently
+ * showed "health unknown" for a healthy container.
+ *
+ * OpenChamber on the fixed port 3000 (Compose healthcheck / EXPOSE) is
+ * the canonical ai-dev health surface: unauthenticated `GET /health`
+ * returns `{"status":"ok",...}` plus `openCodeRunning` /
+ * `isOpenCodeReady` for the managed backend behind it. An HTTP 2xx
+ * whose body explicitly reports a non-ok status or a stopped/not-ready
+ * OpenCode backend is degraded (`unhealthy`), not healthy; an
+ * unparseable body falls back to the HTTP result alone.
+ *
+ * Transport failures stay `unknown` (not `unhealthy`), preserving the
+ * pre-existing contract: `unknown` = could not tell, `unhealthy` =
+ * the server responded but is not well.
+ */
+export async function probeAiDevHealth(exec: StatusDeps["execInAiDev"]): Promise<AiDevHealth> {
   try {
     const result = await exec(
-      "curl --silent --show-error --max-time 3 --output /dev/null --write-out '%{http_code} %{time_total}' http://127.0.0.1:4096/health",
+      "curl --silent --show-error --max-time 3 --write-out '\\n%{http_code} %{time_total}' http://127.0.0.1:3000/health",
       5_000,
     );
-    const match = result.stdout.trim().match(/^(\d{3})\s+(\d+(?:\.\d+)?)$/);
-    if (result.exitCode !== 0 || !match) {
+    const stdout = result.stdout.trim();
+    const trailer = stdout.match(/(?:^|\n)(\d{3})\s+(\d+(?:\.\d+)?)$/);
+    if (result.exitCode !== 0 || !trailer) {
       return { status: "unknown", http_code: null, latency_ms: null };
     }
-    const httpCode = Number(match[1]);
+    const httpCode = Number(trailer[1]);
+    let status: AiDevHealth["status"] = httpCode >= 200 && httpCode < 300 ? "healthy" : "unhealthy";
+    if (status === "healthy") {
+      try {
+        const body = JSON.parse(stdout.slice(0, trailer.index)) as {
+          status?: unknown;
+          openCodeRunning?: unknown;
+          isOpenCodeReady?: unknown;
+        };
+        if (
+          (typeof body.status === "string" && body.status !== "ok") ||
+          body.openCodeRunning === false ||
+          body.isOpenCodeReady === false
+        ) {
+          status = "unhealthy";
+        }
+      } catch {
+        // Non-JSON 2xx body: keep the HTTP-only verdict.
+      }
+    }
     return {
-      status: httpCode >= 200 && httpCode < 300 ? "healthy" : "unhealthy",
+      status,
       http_code: httpCode,
-      latency_ms: Math.round(Number(match[2]) * 1000),
+      latency_ms: Math.round(Number(trailer[2]) * 1000),
     };
   } catch {
     return { status: "unknown", http_code: null, latency_ms: null };
