@@ -118,7 +118,7 @@ export function createGoogleAuthRoutes(overrides: Partial<GoogleAuthRouteDeps> =
   };
   routes.post("/api/google/connect", startConnect);
 
-  type FinishResult = { ok: true } | { ok: false; message: string };
+  type FinishResult = { ok: boolean; message: string };
   const finishAuthorization = async (
     c: Context,
     params: { code: string; state: string; error?: string },
@@ -152,7 +152,7 @@ export function createGoogleAuthRoutes(overrides: Partial<GoogleAuthRouteDeps> =
     } catch {
       return { ok: false, message: "Google token exchange failed. Return to the Google Docs page and try connecting again." };
     }
-    return { ok: true };
+    return { ok: true, message: "Google account connected. You can now paste Google Doc/Sheet URLs in OpenChamber chat." };
   };
 
   routes.get("/api/auth/google/callback", async (c) => {
@@ -161,13 +161,7 @@ export function createGoogleAuthRoutes(overrides: Partial<GoogleAuthRouteDeps> =
       state: c.req.query("state") ?? "",
       error: c.req.query("error"),
     });
-    return c.html(
-      GoogleDocsResultPage(
-        result.ok
-          ? { ok: true, message: "Google account connected. You can now paste Google Doc/Sheet URLs in OpenChamber chat." }
-          : { ok: false, message: result.message },
-      ),
-    );
+    return c.html(GoogleDocsResultPage({ ok: result.ok, message: result.message }));
   });
 
   // Remote/headless completion: the operator's browser cannot reach the
