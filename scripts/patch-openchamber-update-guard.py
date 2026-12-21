@@ -510,6 +510,19 @@ VERSION_PATCHES: dict[str, tuple[Patch, ...]] = {
     # funnels through the guarded executeUpdate. 2.11.0 bundles OpenCode
     # 2.6.4 and requires OpenCode >=2.2.4.
     "2.11.0": PATCHES_V2_8_0,
+    # 2.11.1 keeps the v2.8 source shape: all three anchors unique, all
+    # classify as apply (verified against the published
+    # @openchamber/web@2.11.1 tarball, sha256
+    # 8ed3563b9302a8b27b68b686840d18b2b5c78782dbd6b1410da9fa17fd71c627
+    # with the module's own check_version/classify). Guarded files
+    # openchamber-routes.js and routes.js are byte-identical to 2.11.0;
+    # package-manager.js differs only by extracting the npm-prefix path
+    # helpers into a new ./npm-install-prefix.js import, all outside the
+    # executeUpdate anchor. Update/upgrade route endpoint sets identical
+    # to 2.11.0; CLI still funnels through the guarded executeUpdate.
+    # 2.11.1 bundles OpenCode 2.6.6 (@opencode/client and @opencode/schema
+    # 2.6.6) and requires OpenCode >=2.2.4.
+    "2.11.1": PATCHES_V2_8_0,
 }
 
 
