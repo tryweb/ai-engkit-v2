@@ -1,6 +1,29 @@
 ## [Unreleased]
 
 
+## [2.2.6] - 2026-12-21
+
+### Added
+- Bump OpenCode CLI 2.6.5 → 2.6.6, OpenChamber 2.11.0 → 2.11.1
+- Add Google Docs/Sheets OAuth with local MCP tools
+
+### Fixed
+- Update v2 MCP inventory for google-docs server
+- Simplify google finish result type for tsc
+- Give shared-/tmp consumers unique names instead of fixed paths
+- Remove scoped @opencode platform stubs in install layers
+
+### Documentation
+- Capture CI gate and v2dev redeploy lessons from google oauth bring-up
+- Capture shared-/tmp naming discipline from code review
+- Add Ubuntu 24.04 vs 26.04 LTS base-image evaluation
+- Add 2026-12 image size audit and slimming candidates
+- Add V2 post-upgrade verification pattern, audit stale entries
+
+### Changed
+- Upgrade OpenCode from 2.6.5 to 2.6.6.
+- Upgrade OpenChamber from 2.11.0 to 2.11.1.
+
 ## [2.2.5] - 2026-12-20
 
 ### Fixed
@@ -2960,7 +2983,8 @@
 
 ## Format
 
-[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.5...HEAD
+[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.6...HEAD
+[2.2.6]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.5...v2.2.6
 [2.2.5]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.4...v2.2.5
 [2.2.4]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.3...v2.2.4
 [2.2.3]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.2...v2.2.3
