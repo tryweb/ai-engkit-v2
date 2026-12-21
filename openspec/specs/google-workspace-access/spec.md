@@ -22,12 +22,22 @@ The Admin UI SHALL let the operator save a Google OAuth `client_id` and `client_
 
 ### Requirement: Authorization-code connection with PKCE
 
-The Admin SHALL start Google consent for scopes `documents`, `spreadsheets`, and `openid email` using authorization-code + PKCE with server-side state bound to the Admin session. The redirect URI SHALL default to `http://localhost:<ADMIN_V2_PORT>/api/auth/google/callback` and MAY be explicitly configured as a validated HTTPS callback for reverse-proxy deployments. Completion SHALL work via the redirect callback or by pasting the redirect URL into the authenticated Admin page; tokens SHALL never reach the browser.
+The Admin SHALL start Google consent for scopes `documents`, `spreadsheets`, and `openid email` using authorization-code + PKCE with server-side state bound to the Admin session. The redirect URI SHALL default to `http://localhost:<ADMIN_V2_PORT>/api/auth/google/callback` and MAY be configured for reverse-proxy deployments by entering a validated HTTPS origin, the Admin `/google-docs` page URL, or the exact HTTPS callback URL. Admin SHALL normalize a supported public URL to the exact `/api/auth/google/callback` URI when saving and use that callback for Google consent and token exchange. Completion SHALL work via the redirect callback or by pasting the redirect URL into the authenticated Admin page; tokens SHALL never reach the browser.
 
 #### Scenario: Explicit public HTTPS callback
 
 - **WHEN** the operator configures a valid public HTTPS callback and registers it for the Google OAuth client
 - **THEN** Admin displays and uses that exact callback for both the authorization request and token exchange
+
+#### Scenario: Public Admin URL is normalized to the callback
+
+- **WHEN** the operator saves a public HTTPS origin or `/google-docs` page URL in the callback field
+- **THEN** Admin saves and displays the corresponding exact `/api/auth/google/callback` URI, preserving any non-default HTTPS port
+
+#### Scenario: Unsupported public callback input is rejected
+
+- **WHEN** the operator saves an HTTP URL, an unsupported HTTPS path, or a URL containing credentials, a query, or a fragment
+- **THEN** Admin rejects the value and does not use it as the OAuth callback
 
 #### Scenario: Successful consent connects the account
 
