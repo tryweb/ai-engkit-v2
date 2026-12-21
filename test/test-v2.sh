@@ -230,8 +230,8 @@ cell2() {
   echo "PASS: v2 opencode.json carries no lsp block (no language servers)"
 
   # 2. MCP config intact (presence, not runtime).
-  [ "$(docker exec ai-engkit-v2dev jq -c '.mcp | keys | sort' /home/devuser/.config/opencode/opencode.json)" = '["codegraph","lean-ctx","playwright","servers"]' ]
-  echo "PASS: v2 mcp block has codegraph/lean-ctx/playwright (+ servers)"
+  [ "$(docker exec ai-engkit-v2dev jq -c '.mcp | keys | sort' /home/devuser/.config/opencode/opencode.json)" = '["codegraph","google-docs","lean-ctx","playwright","servers"]' ]
+  echo "PASS: v2 mcp block has codegraph/google-docs/lean-ctx/playwright (+ servers)"
 
   # 2b. context7 is self-registered on the V2 line (no OMO to inject it):
   # remote transport, OAuth off, and allowed for every agent.
@@ -254,6 +254,16 @@ cell2() {
     return 1
   } || true
   echo "PASS: v2 keeps lean-ctx shell-capable tools per-agent (no global grant)"
+
+  # 2d. google-docs MCP (Google Docs/Sheets OAuth tools) is registered as a
+  # local server and its read/write tools are allow-listed for every agent
+  # (write permission itself is enforced by Google ACLs, not this rule).
+  docker exec ai-engkit-v2dev jq -e '.mcp["google-docs"] == {"type":"local","command":["google-docs-mcp"],"enabled":true}' /home/devuser/.config/opencode/opencode.json >/dev/null
+  echo "PASS: v2 registers mcp.google-docs (local google-docs-mcp)"
+  docker exec ai-engkit-v2dev jq -e '.permissions | any(.action == "google-docs_*" and .effect == "allow")' /home/devuser/.config/opencode/opencode.json >/dev/null
+  echo "PASS: v2 allows google-docs_* globally"
+  docker exec ai-engkit-v2dev test -x /usr/local/bin/google-docs-mcp
+  echo "PASS: google-docs-mcp binary baked into image"
 
   # 3. Baked skills intact — karpathy-guidelines files ARE present in v2;
   # the v2 skill thread is scope/UI, not missing files.
