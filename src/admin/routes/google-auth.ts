@@ -12,6 +12,7 @@ import {
   getGoogleRedirectUri,
   getGoogleStatus,
   maskGoogleClientConfig,
+  normalizeGoogleRedirectUri,
   readGoogleClientConfig,
   readGoogleTokenRecord,
   revokeGoogleToken,
@@ -110,11 +111,12 @@ export function createGoogleAuthRoutes(overrides: Partial<GoogleAuthRouteDeps> =
     if (body?.redirectUri !== undefined && typeof body.redirectUri !== "string") {
       return c.json({ error: "redirectUri must be a string" }, 400);
     }
-    const redirectUri = typeof body?.redirectUri === "string" ? body.redirectUri.trim() : existing?.redirectUri ?? "";
+    let redirectUri: string;
     try {
+      redirectUri = normalizeGoogleRedirectUri(typeof body?.redirectUri === "string" ? body.redirectUri : existing?.redirectUri ?? "");
       getGoogleRedirectUri(process.env, redirectUri);
     } catch {
-      return c.json({ error: "Redirect URI must be a canonical HTTPS URL ending in /api/auth/google/callback, without credentials, query, or fragment." }, 400);
+      return c.json({ error: "Enter an HTTPS origin, /google-docs URL, or callback URL without credentials, query, or fragment." }, 400);
     }
     const config = { clientId, clientSecret, ...(redirectUri ? { redirectUri } : {}) };
     deps.writeClientConfig(config);

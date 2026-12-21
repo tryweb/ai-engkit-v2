@@ -142,18 +142,19 @@ export const GoogleDocsPage = (status: GoogleStatus, redirectUriError = "") => (
           />
         </div>
         <div class="form-group">
-          <label for="google-custom-redirect-uri">Public HTTPS redirect URI (optional)</label>
+          <label for="google-custom-redirect-uri">Public HTTPS Admin URL or redirect URI (optional)</label>
           <input
             type="url"
             id="google-custom-redirect-uri"
             value={status.customRedirectUri}
-            placeholder="https://admin.example.com/api/auth/google/callback"
+            placeholder="https://admin.example.com/google-docs"
             autocomplete="off"
           />
           <p class="text-sm text-muted">
-            Leave blank to use the localhost callback. For a reverse proxy, enter the exact HTTPS
-            callback registered in Google Cloud; changes apply when saved, without restarting.
-            Connect from the same HTTPS origin as the configured callback.
+            Leave blank to use localhost. For a reverse proxy, paste the HTTPS Admin origin,
+            /google-docs URL, or callback URI. Saving converts it to the callback shown above;
+            register that exact callback in Google Cloud. Connect from the same HTTPS origin.
+            Changes apply without restarting.
           </p>
         </div>
         <div id="google-client-status" class="text-sm text-muted" style="margin-bottom:8px;" />

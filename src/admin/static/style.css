@@ -37,7 +37,7 @@ button:hover, .btn:hover { background: var(--accent-hover); }
 @media (hover: hover) {
   .btn-outline:hover { border-color: var(--accent); color: var(--accent); }
 }
-input[type="text"], input[type="search"], input[type="password"], input[type="email"], input[type="number"], input[type="time"], textarea, select {
+input[type="text"], input[type="search"], input[type="password"], input[type="email"], input[type="url"], input[type="number"], input[type="time"], textarea, select {
   background: var(--surface); border: 1px solid var(--border); color: var(--text);
   padding: 8px 12px; border-radius: var(--radius); font-size: var(--text-sm); width: 100%;
 }

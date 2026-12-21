@@ -134,6 +134,34 @@ export function buildAuthorizationUrl(params: {
   return url.toString();
 }
 
+const GOOGLE_CALLBACK_PATH = "/api/auth/google/callback";
+
+/** Normalize operator input before saving; never infer the host from proxy headers. */
+export function normalizeGoogleRedirectUri(input: string): string {
+  const configured = input.trim();
+  if (!configured) return "";
+  let url: URL;
+  try {
+    url = new URL(configured);
+  } catch {
+    throw new Error("Invalid public HTTPS URL");
+  }
+  if (
+    url.protocol !== "https:" ||
+    !url.hostname ||
+    url.username ||
+    url.password ||
+    /[\\\u0000-\u001f\u007f]/.test(configured) ||
+    configured.includes("?") ||
+    configured.includes("#") ||
+    !["/", "/google-docs", "/google-docs/", GOOGLE_CALLBACK_PATH].includes(url.pathname) ||
+    !(configured === url.href || (url.pathname === "/" && `${configured}/` === url.href))
+  ) {
+    throw new Error("Invalid public HTTPS URL");
+  }
+  return `${url.origin}${GOOGLE_CALLBACK_PATH}`;
+}
+
 /** Resolve the registered callback without trusting request or proxy headers. */
 export function getGoogleRedirectUri(
   env: Readonly<Record<string, string | undefined>> = process.env,

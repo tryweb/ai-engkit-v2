@@ -155,6 +155,48 @@ describe("google client config routes", () => {
     expect((await put({ clientId: "test-client", redirectUri: "" })).status).toBe(200);
     expect(state.config).toEqual({ clientId: "test-client", clientSecret: "super-secret-value" });
   });
+
+  test("pasted Admin URL is saved and sent as the exact HTTPS callback", async () => {
+    const { app, state } = makeApp();
+    const callback = "https://admin.example.com/api/auth/google/callback";
+    for (const redirectUri of ["https://admin.example.com", "https://admin.example.com/google-docs", callback]) {
+      const saved = await app.request("http://localhost/api/google/client", {
+        method: "PUT",
+        headers: { ...SESSION, "Content-Type": "application/json" },
+        body: JSON.stringify({ clientId: "test-client", redirectUri }),
+      });
+      expect(saved.status).toBe(200);
+      expect((await saved.json()).customRedirectUri).toBe(callback);
+      expect(state.config?.redirectUri).toBe(callback);
+    }
+    const connect = await app.request("http://internal:8080/api/google/connect", {
+      method: "POST",
+      headers: { ...SESSION, Origin: "https://admin.example.com" },
+      redirect: "manual",
+    });
+    expect(connect.status).toBe(302);
+    expect(new URL(connect.headers.get("location") ?? "").searchParams.get("redirect_uri")).toBe(callback);
+  });
+
+  test("non-default HTTPS port survives normalization and must match the connect origin", async () => {
+    const { app, state } = makeApp();
+    const saved = await app.request("http://localhost/api/google/client", {
+      method: "PUT",
+      headers: { ...SESSION, "Content-Type": "application/json" },
+      body: JSON.stringify({ clientId: "test-client", redirectUri: "https://admin.example.com:8443/google-docs" }),
+    });
+    expect(saved.status).toBe(200);
+    expect(state.config?.redirectUri).toBe("https://admin.example.com:8443/api/auth/google/callback");
+    const connect = (origin: string) => app.request("http://internal:8080/api/google/connect", {
+      method: "POST",
+      headers: { ...SESSION, Origin: origin },
+      redirect: "manual",
+    });
+    expect((await connect("https://admin.example.com")).status).toBe(400);
+    const allowed = await connect("https://admin.example.com:8443");
+    expect(allowed.status).toBe(302);
+    expect(new URL(allowed.headers.get("location") ?? "").searchParams.get("redirect_uri")).toBe(state.config?.redirectUri);
+  });
 });
 
 describe("google connect + callback", () => {

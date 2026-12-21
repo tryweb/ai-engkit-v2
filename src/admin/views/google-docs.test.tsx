@@ -50,6 +50,8 @@ describe("GoogleDocsPage", () => {
     expect(html).toContain(`value="${redirectUri}"`);
     expect(html).toContain(`<code>${redirectUri}</code>`);
     expect(html).toContain("without restarting");
+    expect(html).toContain("https://admin.example.com/google-docs");
+    expect(html).toContain("Saving converts it to the callback shown above");
   });
 
   test("connected state shows account, scope labels, and expiry", () => {

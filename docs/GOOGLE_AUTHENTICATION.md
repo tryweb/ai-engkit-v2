@@ -45,14 +45,14 @@ You need: a Google account, and a browser that can reach both Google's consent s
 The default localhost/manual-paste flow remains available when the optional public redirect URI is blank. To use a direct public HTTPS callback instead:
 
 1. Configure your HTTPS reverse proxy to forward `/api/auth/google/callback` (including its query string) and the Admin UI to the same Admin instance. Open and sign in to Admin using the same HTTPS origin as the callback; start and finish the flow in the same browser and Admin session. A callback at another origin does not receive the initiating origin's session cookie. Ensure the Admin UI is protected from unauthorized access.
-2. In **Admin → Google Docs → OAuth client**, enter the exact callback under **Public HTTPS redirect URI**, for example:
+2. In **Admin → Google Docs → OAuth client**, paste the public HTTPS Admin URL under **Public HTTPS Admin URL or redirect URI**, for example:
 
    ```text
-   https://admin.example.com/api/auth/google/callback
+   https://admin.example.com/google-docs
    ```
 
-   Only a canonical HTTPS URL ending exactly in `/api/auth/google/callback` is accepted; user information, query strings, and fragments are not allowed. Request or `X-Forwarded-*` headers are not used to choose the callback.
-3. Click **Save client**. The new setting takes effect immediately and persists with the OAuth client; no container restart is needed.
+   The canonical HTTPS origin, `/google-docs` page URL, or existing `/api/auth/google/callback` URL are accepted. User information, query strings, fragments, and other paths are rejected. A non-default HTTPS port is preserved. Request or `X-Forwarded-*` headers are not used to choose the callback.
+3. Click **Save client**. Admin converts the input to `https://admin.example.com/api/auth/google/callback` and shows it in the setup instructions. The new setting takes effect immediately and persists with the OAuth client; no container restart is needed.
 4. Register the exact URI now displayed on the page in the same Google Cloud Web OAuth client saved in Admin. Keep any localhost entries needed by other installations.
 5. Start **Connect Google** again. Google consent opens in a new browser tab; after a successful callback, return to the original Admin tab and refresh it. The registered HTTPS callback avoids manual paste when the proxy and session work end to end.
 
@@ -110,7 +110,7 @@ Notes:
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | `redirect_uri_mismatch` from Google | The URI in the authorization request differs from one registered for that OAuth client, or the saved change has not propagated | Compare the error's `redirect_uri` and the actual client ID with the exact entry in the same Google Cloud Web client. Reverse proxy access alone does not change the configured callback |
-| Invalid public redirect URI | The explicit callback is not a canonical HTTPS URL ending in `/api/auth/google/callback` | Correct or clear the field and save; do not put credentials, queries, or fragments in the URL |
+| Invalid public redirect URI | The input is not a canonical HTTPS origin, `/google-docs` URL, or callback URL | Correct or clear the field and save; do not put credentials, queries, or fragments in the URL |
 | Google blocks consent ("access blocked" / unverified app) | Your account is not a test user, or the project is published but unverified | Add yourself under Audience → Test users (Testing), or proceed through the unverified-app warning (Advanced) after Publish |
 | Callback page says the link expired / session mismatch, or "Admin session has expired" | Consent took >10 minutes, or the Admin login lapsed mid-flow | Sign in to Admin again and click **Connect Google** afresh; complete consent promptly |
 | `invalid_client` on connect | Client ID and secret do not pair (typo, or secret rotated in Google without updating Admin) | Copy a fresh ID/secret pair from the GCP client page, save in Admin, reconnect |

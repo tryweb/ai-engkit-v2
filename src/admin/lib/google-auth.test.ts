@@ -16,6 +16,7 @@ import {
   getGoogleRedirectUri,
   getGoogleStatus,
   maskGoogleClientConfig,
+  normalizeGoogleRedirectUri,
   readGoogleClientConfig,
   readGoogleTokenRecord,
   startPendingFlow,
@@ -94,6 +95,39 @@ describe("authorization URL + PKCE", () => {
       "not a url",
     ]) {
       expect(() => getGoogleRedirectUri({}, uri)).toThrow("Invalid redirect URI");
+    }
+  });
+
+  test("normalizes only supported public HTTPS Admin URLs to the callback", () => {
+    const callback = "https://admin.example.com/api/auth/google/callback";
+    for (const input of [
+      "https://admin.example.com",
+      "https://admin.example.com/",
+      "https://admin.example.com/google-docs",
+      "https://admin.example.com/google-docs/",
+      callback,
+      " https://admin.example.com/google-docs ",
+    ]) {
+      expect(normalizeGoogleRedirectUri(input)).toBe(callback);
+    }
+    expect(normalizeGoogleRedirectUri("https://admin.example.com:8443/google-docs")).toBe(
+      "https://admin.example.com:8443/api/auth/google/callback",
+    );
+    expect(normalizeGoogleRedirectUri(" ")).toBe("");
+    for (const input of [
+      "http://admin.example.com/google-docs",
+      "https://admin.example.com/other",
+      "https://admin.example.com/prefix/google-docs",
+      "https://admin.example.com/abc/../google-docs",
+      "https://admin.example.com/a/%2e%2e/google-docs",
+      "https://admin.example.com\\google-docs",
+      "https://admin.example.com/google-docs?code=secret",
+      "https://admin.example.com/google-docs?",
+      "https://admin.example.com/google-docs#",
+      "https://user:password@admin.example.com/google-docs",
+      "not a url",
+    ]) {
+      expect(() => normalizeGoogleRedirectUri(input)).toThrow("Invalid public HTTPS URL");
     }
   });
 });
