@@ -77,7 +77,23 @@ test("Google OAuth callback without a session renders guidance instead of a bare
   const response = await app.request("http://localhost/api/auth/google/callback?code=x&state=y");
 
   expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(response.headers.get("referrer-policy")).toBe("no-referrer");
   expect(await response.text()).toContain("Admin session has expired");
+});
+
+test("Google OAuth callback query is redacted from request logs", async () => {
+  const messages: string[] = [];
+  const originalLog = console.log;
+  console.log = (...args: unknown[]) => { messages.push(args.map(String).join(" ")); };
+  try {
+    await app.request("http://localhost/api/auth/google/callback?code=private-code&state=private-state");
+  } finally {
+    console.log = originalLog;
+  }
+  expect(messages.join("\n")).toContain("/api/auth/google/callback?[redacted]");
+  expect(messages.join("\n")).not.toContain("private-code");
+  expect(messages.join("\n")).not.toContain("private-state");
 });
 
 test("malformed session signature is rejected, not a server error", async () => {

@@ -64,7 +64,37 @@ describe("authorization URL + PKCE", () => {
 
   test("redirect URI derives from ADMIN_V2_PORT with 8082 default", () => {
     expect(getGoogleRedirectUri({})).toBe("http://localhost:8082/api/auth/google/callback");
+    expect(getGoogleRedirectUri({ ADMIN_V2_PORT: "8080" })).toBe("http://localhost:8080/api/auth/google/callback");
     expect(getGoogleRedirectUri({ ADMIN_V2_PORT: "8083" })).toBe("http://localhost:8083/api/auth/google/callback");
+    expect(getGoogleRedirectUri({}, " ")).toBe("http://localhost:8082/api/auth/google/callback");
+  });
+
+  test("explicit HTTPS callback takes precedence and is used in the authorization URL", () => {
+    const redirectUri = "https://admin.example.com/api/auth/google/callback";
+    expect(getGoogleRedirectUri({ ADMIN_V2_PORT: "8080" }, ` ${redirectUri} `)).toBe(redirectUri);
+    const authorization = new URL(buildAuthorizationUrl({
+      clientId: CLIENT.clientId,
+      redirectUri,
+      state: "state",
+      codeChallenge: "challenge",
+    }));
+    expect(authorization.searchParams.get("redirect_uri")).toBe(redirectUri);
+  });
+
+  test("invalid explicit callbacks fail closed", () => {
+    for (const uri of [
+      "http://admin.example.com/api/auth/google/callback",
+      "https://admin.example.com/api/auth/google/callback/",
+      "https://admin.example.com/api/auth/google/callback?code=secret",
+      "https://admin.example.com/api/auth/google/callback#fragment",
+      "https://admin.example.com/api/auth/google/callback?",
+      "https://admin.example.com/api/auth/google/callback#",
+      "https://user:password@admin.example.com/api/auth/google/callback",
+      "https://admin.example.com/other",
+      "not a url",
+    ]) {
+      expect(() => getGoogleRedirectUri({}, uri)).toThrow("Invalid redirect URI");
+    }
   });
 });
 
@@ -156,6 +186,8 @@ describe("client config store", () => {
       writeGoogleClientConfig(CLIENT);
       expect(statSync(path).mode & 0o777).toBe(0o600);
       expect(readGoogleClientConfig()).toEqual(CLIENT);
+      writeGoogleClientConfig({ ...CLIENT, redirectUri: "https://admin.example.com/api/auth/google/callback" });
+      expect(readGoogleClientConfig()).toEqual({ ...CLIENT, redirectUri: "https://admin.example.com/api/auth/google/callback" });
       const masked = maskGoogleClientConfig(CLIENT);
       expect(masked.configured).toBe(true);
       expect(masked.clientId).toBe("test-client");

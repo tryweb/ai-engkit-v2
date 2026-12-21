@@ -22,7 +22,12 @@ The Admin UI SHALL let the operator save a Google OAuth `client_id` and `client_
 
 ### Requirement: Authorization-code connection with PKCE
 
-The Admin SHALL start Google consent for scopes `documents`, `spreadsheets`, and `openid email` using authorization-code + PKCE with server-side state bound to the Admin session (redirect URI `http://localhost:<ADMIN_V2_PORT>/api/auth/google/callback`). Completion SHALL work via the redirect callback or by pasting the redirect URL into the authenticated Admin page; tokens SHALL never reach the browser.
+The Admin SHALL start Google consent for scopes `documents`, `spreadsheets`, and `openid email` using authorization-code + PKCE with server-side state bound to the Admin session. The redirect URI SHALL default to `http://localhost:<ADMIN_V2_PORT>/api/auth/google/callback` and MAY be explicitly configured as a validated HTTPS callback for reverse-proxy deployments. Completion SHALL work via the redirect callback or by pasting the redirect URL into the authenticated Admin page; tokens SHALL never reach the browser.
+
+#### Scenario: Explicit public HTTPS callback
+
+- **WHEN** the operator configures a valid public HTTPS callback and registers it for the Google OAuth client
+- **THEN** Admin displays and uses that exact callback for both the authorization request and token exchange
 
 #### Scenario: Successful consent connects the account
 

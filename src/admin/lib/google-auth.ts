@@ -35,6 +35,7 @@ export type GoogleExec = (command: string, timeoutMs?: number, options?: ExecOpt
 export interface GoogleClientConfig {
   clientId: string;
   clientSecret: string;
+  redirectUri?: string;
 }
 
 export interface GoogleTokenRecord {
@@ -64,6 +65,7 @@ export interface MaskedGoogleClientConfig {
   clientId: string;
   hasSecret: boolean;
   maskedSecret: string;
+  customRedirectUri: string;
 }
 
 export type GoogleExpiryState = "active" | "expiring" | "expired";
@@ -88,6 +90,7 @@ export interface GoogleStatus {
   refreshExpiresAtMs: number | null;
   expiryEstimated: boolean;
   redirectUri: string;
+  customRedirectUri: string;
 }
 
 function base64Url(bytes: Uint8Array): string {
@@ -131,8 +134,33 @@ export function buildAuthorizationUrl(params: {
   return url.toString();
 }
 
-/** Redirect URI registered in Google Console; port follows ADMIN_V2_PORT. */
-export function getGoogleRedirectUri(env: Readonly<Record<string, string | undefined>> = process.env): string {
+/** Resolve the registered callback without trusting request or proxy headers. */
+export function getGoogleRedirectUri(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  customRedirectUri = "",
+): string {
+  const configured = customRedirectUri.trim();
+  if (configured) {
+    let url: URL;
+    try {
+      url = new URL(configured);
+    } catch {
+      throw new Error("Invalid redirect URI: use an HTTPS URL ending in /api/auth/google/callback");
+    }
+    if (
+      url.protocol !== "https:" ||
+      !url.hostname ||
+      url.username ||
+      url.password ||
+      url.pathname !== "/api/auth/google/callback" ||
+      configured.includes("?") ||
+      configured.includes("#") ||
+      url.href !== configured
+    ) {
+      throw new Error("Invalid redirect URI: use an HTTPS URL ending in /api/auth/google/callback");
+    }
+    return configured;
+  }
   const port = env.ADMIN_V2_PORT?.trim() || "8082";
   return `http://localhost:${port}/api/auth/google/callback`;
 }
@@ -183,7 +211,11 @@ export function readGoogleClientConfig(): GoogleClientConfig | null {
     if (typeof parsed === "object" && parsed !== null) {
       const value = parsed as Record<string, unknown>;
       if (typeof value.clientId === "string" && typeof value.clientSecret === "string") {
-        return { clientId: value.clientId, clientSecret: value.clientSecret };
+        return {
+          clientId: value.clientId,
+          clientSecret: value.clientSecret,
+          ...(typeof value.redirectUri === "string" ? { redirectUri: value.redirectUri } : {}),
+        };
       }
     }
   } catch {
@@ -203,12 +235,13 @@ export function writeGoogleClientConfig(config: GoogleClientConfig): void {
 }
 
 export function maskGoogleClientConfig(config: GoogleClientConfig | null): MaskedGoogleClientConfig {
-  if (!config) return { configured: false, clientId: "", hasSecret: false, maskedSecret: "" };
+  if (!config) return { configured: false, clientId: "", hasSecret: false, maskedSecret: "", customRedirectUri: "" };
   return {
     configured: true,
     clientId: config.clientId,
     hasSecret: config.clientSecret.length > 0,
     maskedSecret: config.clientSecret ? maskKey(config.clientSecret) : "",
+    customRedirectUri: config.redirectUri ?? "",
   };
 }
 
@@ -371,7 +404,8 @@ export async function deleteGoogleTokenRecord(exec: GoogleExec = execInAiDev): P
 export async function getGoogleStatus(
   deps: { exec?: GoogleExec; now?: number; env?: Readonly<Record<string, string | undefined>> } = {},
 ): Promise<GoogleStatus> {
-  const masked = maskGoogleClientConfig(readGoogleClientConfig());
+  const config = readGoogleClientConfig();
+  const masked = maskGoogleClientConfig(config);
   const record = await readGoogleTokenRecord(deps.exec);
   const now = deps.now ?? Date.now();
   const expiry = record ? classifyGoogleExpiry(record, now) : null;
@@ -380,6 +414,7 @@ export async function getGoogleStatus(
     clientId: masked.clientId,
     hasSecret: masked.hasSecret,
     maskedSecret: masked.maskedSecret,
+    customRedirectUri: masked.customRedirectUri,
     connected: record !== null,
     email: record?.email ?? "",
     scopes: record?.scopes ?? [],
@@ -387,6 +422,6 @@ export async function getGoogleStatus(
     expiryState: expiry?.state ?? null,
     refreshExpiresAtMs: expiry?.expiresAtMs ?? null,
     expiryEstimated: expiry?.estimated ?? false,
-    redirectUri: getGoogleRedirectUri(deps.env),
+    redirectUri: getGoogleRedirectUri(deps.env, config?.redirectUri),
   };
 }

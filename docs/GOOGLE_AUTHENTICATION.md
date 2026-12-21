@@ -35,10 +35,28 @@ You need: a Google account, and a browser that can reach both Google's consent s
    - **Audience → Test users**: add your own Google account. (Without this, Google blocks the consent flow.)
 4. Under **APIs & Services → Credentials → Create credentials → OAuth client ID**:
    - Application type: **Web application**.
-   - **Authorized redirect URIs**: add the exact URI shown on the Admin Google Docs page — `http://localhost:8082/api/auth/google/callback` in production (8082), or the 8083 variant in the dev stack. Copy it verbatim; port, scheme, and trailing characters must match exactly. (When your browser is on another machine this URI will never load a page — that is expected; see step 4 below. The URI only has to be registered.)
+   - **Authorized redirect URIs**: add the exact URI shown on the Admin Google Docs page — by default `http://localhost:8082/api/auth/google/callback` in production (8082), or the 8083 variant in the dev stack. Copy it verbatim; port, scheme, and trailing characters must match exactly. A reverse-proxy installation can instead use an explicitly configured HTTPS URI (see below).
    - Create, and copy the **client ID** and **client secret**.
 
 **Testing vs Publish:** A consent project left in **Testing** status works immediately for listed test users, but refresh tokens expire ~7 days after connecting (the Admin status card shows the countdown/estimate and a reconnect action). Choosing **Publish app** removes the 7-day limit; because the Docs/Sheets scopes are sensitive, consent may then show an "unverified app" warning — proceed via **Advanced → Go to this app (unsafe)** for your own project. Full verification is only required to remove that warning for other users, which a personal installation does not need.
+
+### Optional: Direct callback through a reverse proxy
+
+The default localhost/manual-paste flow remains available when the optional public redirect URI is blank. To use a direct public HTTPS callback instead:
+
+1. Configure your HTTPS reverse proxy to forward `/api/auth/google/callback` (including its query string) and the Admin UI to the same Admin instance. Open and sign in to Admin using the same HTTPS origin as the callback; start and finish the flow in the same browser and Admin session. A callback at another origin does not receive the initiating origin's session cookie. Ensure the Admin UI is protected from unauthorized access.
+2. In **Admin → Google Docs → OAuth client**, enter the exact callback under **Public HTTPS redirect URI**, for example:
+
+   ```text
+   https://admin.example.com/api/auth/google/callback
+   ```
+
+   Only a canonical HTTPS URL ending exactly in `/api/auth/google/callback` is accepted; user information, query strings, and fragments are not allowed. Request or `X-Forwarded-*` headers are not used to choose the callback.
+3. Click **Save client**. The new setting takes effect immediately and persists with the OAuth client; no container restart is needed.
+4. Register the exact URI now displayed on the page in the same Google Cloud Web OAuth client saved in Admin. Keep any localhost entries needed by other installations.
+5. Start **Connect Google** again. Google consent opens in a new browser tab; after a successful callback, return to the original Admin tab and refresh it. The registered HTTPS callback avoids manual paste when the proxy and session work end to end.
+
+This setting chooses one callback per Admin instance; it does not change automatically based on the URL used to open Admin. The browser's `Origin` header on the Connect POST must match the configured HTTPS callback origin; a missing or different header stops the flow with guidance. Ensure the reverse proxy forwards that header. Clearing the field and saving restores the localhost flow.
 
 ### 2. Save the client in Admin
 
@@ -49,17 +67,17 @@ You need: a Google account, and a browser that can reach both Google's consent s
 
 ### 3. Connect (browser on the Admin host)
 
-1. In the **Connection status** card, click **Connect Google** (disabled until a client with a secret is saved).
+1. In the **Connection status** card, click **Connect Google** (disabled until a client with a secret is saved). Consent opens in a new tab.
 2. Your browser goes to Google's consent screen. Sign in with the account you listed as a test user, review the Docs/Sheets scopes, and click **Allow**. Dismiss the "unverified app" warning via **Advanced** if shown.
 3. Google redirects back to Admin, which shows a **Google connected** result page. The pending flow expires after 10 minutes — complete consent promptly.
-4. Back on `/google-docs`, the status card shows **Connected**, your account email, the granted scopes, and the refresh-authorization expiry date (marked as a Testing-mode estimate when Google did not report one).
+4. Back on `/google-docs`, refresh the original tab. The status card shows **Connected**, your account email, the granted scopes, and the refresh-authorization expiry date (marked as a Testing-mode estimate when Google did not report one).
 
 ### 4. Connect from another machine (manual paste)
 
 Use this when Admin runs on a headless/remote server and you open it from another computer (the common case):
 
 1. On the Google Docs page, click **Connect Google** and approve consent in your browser as in step 3.
-2. The browser is redirected to `http://localhost:<port>/api/auth/google/callback?code=...&state=...`, which **fails to load** — your machine has nothing listening there. That error page is expected; the full URL in the address bar carries the authorization code and state.
+2. With the default localhost callback, the browser is redirected to `http://localhost:<port>/api/auth/google/callback?code=...&state=...`, which **may fail to load** if your machine has nothing listening there. That error page is expected; the full URL in the address bar carries the authorization code and state. If another local service is listening on that port, use caution: the browser sends it the callback URL.
 3. Within 10 minutes, copy that **entire URL** from the address bar, return to the Admin page, paste it into the **Finish connecting from another device** card, and click **Complete connection**.
 4. Admin completes the identical server-side exchange (it held the PKCE verifier from step 1 of the flow) and the status card shows the account as connected.
 
@@ -91,7 +109,8 @@ Notes:
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| `redirect_uri_mismatch` from Google | Registered URI differs from the one Admin shows (port, scheme, trailing characters), or the browser used a LAN-IP Admin URL | Register the exact URI displayed on the Google Docs page; for remote browsers use the manual-paste flow instead |
+| `redirect_uri_mismatch` from Google | The URI in the authorization request differs from one registered for that OAuth client, or the saved change has not propagated | Compare the error's `redirect_uri` and the actual client ID with the exact entry in the same Google Cloud Web client. Reverse proxy access alone does not change the configured callback |
+| Invalid public redirect URI | The explicit callback is not a canonical HTTPS URL ending in `/api/auth/google/callback` | Correct or clear the field and save; do not put credentials, queries, or fragments in the URL |
 | Google blocks consent ("access blocked" / unverified app) | Your account is not a test user, or the project is published but unverified | Add yourself under Audience → Test users (Testing), or proceed through the unverified-app warning (Advanced) after Publish |
 | Callback page says the link expired / session mismatch, or "Admin session has expired" | Consent took >10 minutes, or the Admin login lapsed mid-flow | Sign in to Admin again and click **Connect Google** afresh; complete consent promptly |
 | `invalid_client` on connect | Client ID and secret do not pair (typo, or secret rotated in Google without updating Admin) | Copy a fresh ID/secret pair from the GCP client page, save in Admin, reconnect |

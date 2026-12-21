@@ -54,7 +54,10 @@ import { loadGitHostingAuthState } from "./lib/git-hosting-auth-state";
 export const app = new Hono();
 
 // Global middleware
-app.use("*", logger());
+// OAuth callbacks carry short-lived authorization codes in their query strings.
+app.use("*", logger((message) => {
+  console.log(message.replace(/(\/api\/auth\/google\/callback)\?[^\s]*/g, "$1?[redacted]"));
+}));
 app.use("*", cors());
 
 // Static files

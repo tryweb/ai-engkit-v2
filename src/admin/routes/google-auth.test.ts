@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { Hono } from "hono";
-import { clearPendingFlows, type GoogleClientConfig, type GoogleStatus, type GoogleTokenRecord } from "../lib/google-auth";
+import { clearPendingFlows, getGoogleRedirectUri, type GoogleClientConfig, type GoogleStatus, type GoogleTokenRecord } from "../lib/google-auth";
 import { createGoogleAuthRoutes } from "./google-auth";
 
 interface FakeState {
@@ -16,7 +16,7 @@ interface FakeState {
 
 const SESSION = { Cookie: "session=test-session-token" };
 
-function makeApp(initial?: Partial<FakeState>, options: { validateSession?: (token: string) => boolean } = {}) {
+function makeApp(initial?: Partial<FakeState>, options: { validateSession?: (token: string) => boolean; redirectUri?: string; invalidRedirect?: boolean } = {}) {
   const state: FakeState = {
     config: { clientId: "test-client", clientSecret: "super-secret-value" },
     record: null,
@@ -40,7 +40,8 @@ function makeApp(initial?: Partial<FakeState>, options: { validateSession?: (tok
     expiryState: state.record ? "active" : null,
     refreshExpiresAtMs: state.record ? state.record.connectedAt + 1000 : null,
     expiryEstimated: true,
-    redirectUri: "http://localhost:8082/api/auth/google/callback",
+    redirectUri: options.redirectUri ?? getGoogleRedirectUri({}, state.config?.redirectUri),
+    customRedirectUri: state.config?.redirectUri ?? "",
   });
   const app = new Hono();
   app.route(
@@ -63,7 +64,7 @@ function makeApp(initial?: Partial<FakeState>, options: { validateSession?: (tok
       },
       exchangeCode: async (params) => {
         expect(params.codeVerifier.length).toBeGreaterThan(0);
-        expect(params.redirectUri).toBe("http://localhost:8082/api/auth/google/callback");
+        expect(params.redirectUri).toBe(options.redirectUri ?? getGoogleRedirectUri({}, state.config?.redirectUri));
         return {
           accessToken: `access-for-${params.code}`,
           refreshToken: `refresh-for-${params.code}`,
@@ -76,7 +77,10 @@ function makeApp(initial?: Partial<FakeState>, options: { validateSession?: (tok
         state.revoked.push(token);
         return true;
       },
-      redirectUri: () => "http://localhost:8082/api/auth/google/callback",
+      redirectUri: () => {
+        if (options.invalidRedirect) throw new Error("invalid configuration");
+        return options.redirectUri ?? getGoogleRedirectUri({}, state.config?.redirectUri);
+      },
       validateSession: options.validateSession ?? (() => true),
       now: () => state.now,
     }),
@@ -131,9 +135,99 @@ describe("google client config routes", () => {
     expect(kept.status).toBe(200);
     expect(state.config?.clientSecret).toBe("new-secret");
   });
+
+  test("public callback can be saved, kept, validated, and cleared without losing the secret", async () => {
+    const { app, state } = makeApp();
+    const put = (body: object) => app.request("http://localhost/api/google/client", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const redirectUri = "https://admin.example.com/api/auth/google/callback";
+    expect((await put({ clientId: "test-client", redirectUri })).status).toBe(200);
+    expect(state.config).toEqual({ clientId: "test-client", clientSecret: "super-secret-value", redirectUri });
+    expect((await put({ clientId: "test-client" })).status).toBe(200);
+    expect(state.config?.redirectUri).toBe(redirectUri);
+    expect((await put({ clientId: "test-client", redirectUri: "http://example.com/api/auth/google/callback" })).status).toBe(400);
+    expect((await put({ clientId: "test-client", redirectUri: `${redirectUri}?` })).status).toBe(400);
+    expect((await put({ clientId: "test-client", redirectUri: `${redirectUri}#` })).status).toBe(400);
+    expect(state.config?.redirectUri).toBe(redirectUri);
+    expect((await put({ clientId: "test-client", redirectUri: "" })).status).toBe(200);
+    expect(state.config).toEqual({ clientId: "test-client", clientSecret: "super-secret-value" });
+  });
 });
 
 describe("google connect + callback", () => {
+  test("invalid saved redirect remains editable, cannot connect, and can be cleared", async () => {
+    const invalid = "https://admin.example.com/api/auth/google/callback?";
+    const { app, state } = makeApp({ config: { clientId: "test-client", clientSecret: "super-secret-value", redirectUri: invalid } });
+    const page = await app.request("http://localhost/google-docs");
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain("Invalid saved Google redirect URI");
+    expect(html).toContain(`value="${invalid}"`);
+    expect(html).toContain('id="google-connect-button" disabled');
+    const connect = await app.request("http://localhost/api/google/connect", { method: "POST", headers: SESSION });
+    expect(connect.status).toBe(500);
+    expect(await connect.json()).toMatchObject({ error: expect.stringContaining("Invalid saved Google redirect URI") });
+    const clear = await app.request("http://localhost/api/google/client", {
+      method: "PUT",
+      headers: { ...SESSION, "Content-Type": "application/json" },
+      body: JSON.stringify({ clientId: "test-client", redirectUri: "" }),
+    });
+    expect(clear.status).toBe(200);
+    expect(state.config?.redirectUri).toBeUndefined();
+    const repaired = await app.request("http://localhost/google-docs");
+    expect(await repaired.text()).not.toContain("Invalid saved Google redirect URI");
+    expect((await app.request("http://localhost/api/google/connect", { method: "POST", headers: SESSION })).status).toBe(302);
+  });
+
+  test("public HTTPS callback works behind TLS termination and is used for authorization and exchange", async () => {
+    const redirectUri = "https://admin.example.com/api/auth/google/callback";
+    const { app, state } = makeApp();
+    const saved = await app.request("https://admin.example.com/api/google/client", {
+      method: "PUT",
+      headers: { ...SESSION, "Content-Type": "application/json" },
+      body: JSON.stringify({ clientId: "test-client", redirectUri }),
+    });
+    expect(saved.status).toBe(200);
+    const page = await app.request("https://admin.example.com/google-docs");
+    expect(await page.text()).toContain(redirectUri);
+    const connect = await app.request("http://internal:8080/api/google/connect", {
+      method: "POST",
+      headers: { ...SESSION, Origin: "https://admin.example.com", "X-Forwarded-Host": "untrusted.example", "X-Forwarded-Proto": "http" },
+      redirect: "manual",
+    });
+    expect(connect.status).toBe(302);
+    const authorization = new URL(connect.headers.get("location") ?? "");
+    expect(authorization.searchParams.get("redirect_uri")).toBe(redirectUri);
+    const stateParam = authorization.searchParams.get("state");
+    expect(stateParam).toBeTruthy();
+    const callback = await app.request(`https://admin.example.com/api/auth/google/callback?code=code-1&state=${stateParam}`, {
+      headers: SESSION,
+    });
+    expect(await callback.text()).toContain("Google connected");
+    expect(state.written).toHaveLength(1);
+  });
+
+  test("public callback rejects cross-origin or missing browser origin before creating a flow", async () => {
+    const { app } = makeApp({ config: {
+      clientId: "test-client",
+      clientSecret: "super-secret-value",
+      redirectUri: "https://admin.example.com/api/auth/google/callback",
+    } });
+    for (const origin of ["http://localhost:8082", "", "https://admin.example.com.evil.test", "https://admin.example.com:8443", "http://admin.example.com"]) {
+      const connect = await app.request("http://localhost/api/google/connect", {
+        method: "POST",
+        headers: { ...SESSION, ...(origin ? { Origin: origin } : {}) },
+        redirect: "manual",
+      });
+      expect(connect.status).toBe(400);
+      expect(await connect.text()).toContain("Open and sign in to the Google Docs Admin page at https://admin.example.com");
+      expect(connect.headers.get("location")).toBeNull();
+    }
+  });
+
   test("connect without client config is rejected", async () => {
     const { app } = makeApp({ config: null });
     const response = await app.request("http://localhost/api/google/connect", { method: "POST", headers: SESSION });

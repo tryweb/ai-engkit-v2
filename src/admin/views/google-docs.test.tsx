@@ -16,6 +16,7 @@ function status(overrides: Partial<GoogleStatus> = {}): GoogleStatus {
     refreshExpiresAtMs: null,
     expiryEstimated: false,
     redirectUri: "http://localhost:8082/api/auth/google/callback",
+    customRedirectUri: "",
     ...overrides,
   };
 }
@@ -30,14 +31,25 @@ describe("GoogleDocsPage", () => {
     expect(html).toContain("Testing-mode projects expire refresh tokens");
     expect(html).toContain("Finish connecting from another device");
     expect(html).toContain("google-redirect-url");
+    expect(html).toContain("google-custom-redirect-uri");
   });
 
   test("configured but not connected state offers Connect", () => {
     const html = String(GoogleDocsPage(status({ configured: true, clientId: "cid", hasSecret: true, maskedSecret: "supe…alue" })));
     expect(html).toContain("no Google account is connected yet");
     expect(html).toContain("Connect Google");
+    expect(html).toContain('<form method="post" action="/api/google/connect" target="_blank" rel="noopener">');
+    expect(html).toContain("Google authorization opens in a new tab");
     expect(html).toContain("supe…alue");
     expect(html).not.toContain("super-secret-value");
+  });
+
+  test("public callback is shown in the editable field and registration instructions", () => {
+    const redirectUri = "https://admin.example.com/api/auth/google/callback";
+    const html = String(GoogleDocsPage(status({ configured: true, hasSecret: true, customRedirectUri: redirectUri, redirectUri })));
+    expect(html).toContain(`value="${redirectUri}"`);
+    expect(html).toContain(`<code>${redirectUri}</code>`);
+    expect(html).toContain("without restarting");
   });
 
   test("connected state shows account, scope labels, and expiry", () => {
@@ -84,6 +96,7 @@ describe("GoogleDocsPage", () => {
     expect(html).toContain("Authorization expired");
     expect(html).toContain("~7 days after connecting");
     expect(html).toContain("Reconnect Google");
+    expect(html).toContain('<form method="post" action="/api/google/connect" target="_blank" rel="noopener">');
   });
 });
 

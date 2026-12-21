@@ -56,7 +56,7 @@ const defaultDeps: GoogleAuthRouteDeps = {
   exchangeCode: (params) => exchangeAuthorizationCode(params),
   fetchEmail: (accessToken) => fetchGoogleEmail(accessToken),
   revokeToken: (token) => revokeGoogleToken(token),
-  redirectUri: () => getGoogleRedirectUri(),
+  redirectUri: () => getGoogleRedirectUri(process.env, readGoogleClientConfig()?.redirectUri),
   validateSession: (token) => validateSession(token),
   now: () => Date.now(),
 };
@@ -71,6 +71,14 @@ export function createGoogleAuthRoutes(overrides: Partial<GoogleAuthRouteDeps> =
   const routes = new Hono();
 
   routes.get("/google-docs", async (c) => {
+    let redirectUri: string;
+    let redirectUriError = "";
+    try {
+      redirectUri = deps.redirectUri();
+    } catch {
+      redirectUri = "";
+      redirectUriError = "Invalid saved Google redirect URI. Correct or clear the public HTTPS redirect URI below and save.";
+    }
     // Status read must not break the page before ai-dev is reachable.
     const status = await deps.getStatus().catch((): GoogleStatus => {
       const masked = maskGoogleClientConfig(deps.readClientConfig());
@@ -83,30 +91,59 @@ export function createGoogleAuthRoutes(overrides: Partial<GoogleAuthRouteDeps> =
         expiryState: null,
         refreshExpiresAtMs: null,
         expiryEstimated: false,
-        redirectUri: deps.redirectUri(),
+        redirectUri,
       };
     });
-    return c.html(GoogleDocsPage(status));
+    return c.html(GoogleDocsPage(redirectUriError ? { ...status, redirectUri: "" } : status, redirectUriError));
   });
 
   routes.get("/api/google/client", (c) => c.json(maskGoogleClientConfig(deps.readClientConfig())));
 
   routes.put("/api/google/client", async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { clientId?: unknown; clientSecret?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { clientId?: unknown; clientSecret?: unknown; redirectUri?: unknown } | null;
     const clientId = typeof body?.clientId === "string" ? body.clientId.trim() : "";
     if (!clientId) return c.json({ error: "clientId is required" }, 400);
     const providedSecret = typeof body?.clientSecret === "string" ? body.clientSecret.trim() : "";
     const existing = deps.readClientConfig();
     const clientSecret = providedSecret || existing?.clientSecret || "";
     if (!clientSecret) return c.json({ error: "clientSecret is required" }, 400);
-    deps.writeClientConfig({ clientId, clientSecret });
-    return c.json(maskGoogleClientConfig({ clientId, clientSecret }));
+    if (body?.redirectUri !== undefined && typeof body.redirectUri !== "string") {
+      return c.json({ error: "redirectUri must be a string" }, 400);
+    }
+    const redirectUri = typeof body?.redirectUri === "string" ? body.redirectUri.trim() : existing?.redirectUri ?? "";
+    try {
+      getGoogleRedirectUri(process.env, redirectUri);
+    } catch {
+      return c.json({ error: "Redirect URI must be a canonical HTTPS URL ending in /api/auth/google/callback, without credentials, query, or fragment." }, 400);
+    }
+    const config = { clientId, clientSecret, ...(redirectUri ? { redirectUri } : {}) };
+    deps.writeClientConfig(config);
+    return c.json(maskGoogleClientConfig(config));
   });
 
   const startConnect = async (c: Context) => {
     const config = deps.readClientConfig();
     if (!config) return c.json({ error: "Google OAuth client is not configured" }, 400);
-    const redirectUri = deps.redirectUri();
+    let redirectUri: string;
+    try {
+      redirectUri = deps.redirectUri();
+    } catch {
+      return c.json({ error: "Invalid saved Google redirect URI. Configure an HTTPS URL ending in /api/auth/google/callback." }, 500);
+    }
+    if (config.redirectUri?.trim()) {
+      // Browsers send Origin for the POST; never infer it from proxy headers.
+      // This is an operator-facing session-cookie check, not an authentication boundary.
+      const origin = c.req.header("origin");
+      if (!origin || origin !== new URL(redirectUri).origin) {
+        return c.html(
+          GoogleDocsResultPage({
+            ok: false,
+            message: `Open and sign in to the Google Docs Admin page at ${new URL(redirectUri).origin}, then start connecting there.`,
+          }),
+          400,
+        );
+      }
+    }
     const codeVerifier = generateCodeVerifier();
     const codeChallenge = await computeCodeChallenge(codeVerifier);
     const state = startPendingFlow(
@@ -150,12 +187,14 @@ export function createGoogleAuthRoutes(overrides: Partial<GoogleAuthRouteDeps> =
       const record = buildGoogleTokenRecord(tokens, config, email, deps.now());
       await deps.writeTokenRecord(record);
     } catch {
-      return { ok: false, message: "Google token exchange failed. Return to the Google Docs page and try connecting again." };
+      return { ok: false, message: "Google token exchange or token storage failed. Return to the Google Docs page and start a new connection." };
     }
     return { ok: true, message: "Google account connected. You can now paste Google Doc/Sheet URLs in OpenChamber chat." };
   };
 
   routes.get("/api/auth/google/callback", async (c) => {
+    c.header("Cache-Control", "no-store");
+    c.header("Referrer-Policy", "no-referrer");
     const result = await finishAuthorization(c, {
       code: c.req.query("code") ?? "",
       state: c.req.query("state") ?? "",

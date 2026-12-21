@@ -14,7 +14,7 @@ function expiryText(status: GoogleStatus): string {
   return new Date(status.refreshExpiresAtMs).toISOString().slice(0, 10);
 }
 
-export const GoogleDocsPage = (status: GoogleStatus) => (
+export const GoogleDocsPage = (status: GoogleStatus, redirectUriError = "") => (
   <Layout title="Google Docs" currentPath="/google-docs">
     <div>
       <div class="flex items-center justify-between mb-4">
@@ -30,6 +30,7 @@ export const GoogleDocsPage = (status: GoogleStatus) => (
         {status.configured && !status.connected && (
           <p class="text-muted">Client saved, but no Google account is connected yet.</p>
         )}
+        {redirectUriError && <p class="text-warning" role="alert">{redirectUriError}</p>}
         {status.connected && (
           <div>
             <p>
@@ -60,8 +61,8 @@ export const GoogleDocsPage = (status: GoogleStatus) => (
           </div>
         )}
         <div class="flex gap-2" style="flex-wrap:wrap;margin-top:12px;">
-          <form method="post" action="/api/google/connect">
-            <button type="submit" disabled={!status.configured || !status.hasSecret}>
+          <form method="post" action="/api/google/connect" target="_blank" rel="noopener">
+            <button type="submit" id="google-connect-button" disabled={!status.configured || !status.hasSecret || Boolean(redirectUriError)}>
               {status.connected ? "Reconnect Google" : "Connect Google"}
             </button>
           </form>
@@ -75,18 +76,20 @@ export const GoogleDocsPage = (status: GoogleStatus) => (
           After connecting, paste a <code>docs.google.com/document/...</code> or{" "}
           <code>docs.google.com/spreadsheets/...</code> URL in OpenChamber chat. Writes follow
           your account's own permissions on that file — viewers can read but cannot write.
-          Remote Admin tip: if your browser is on another machine, the redirect to localhost will
+          Google authorization opens in a new tab; return here when finished. Remote Admin tip:
+          if your browser is on another machine, the redirect to localhost may
           fail to load — that is expected. Copy the full URL from the browser address bar and
           complete the connection with the card below (within 10 minutes of clicking Connect).
+          If the callback succeeds in the new tab, refresh this page to see the connected status.
         </p>
       </div>
 
       <div class="card mb-4">
         <h3 style="margin:0 0 8px;">Finish connecting from another device</h3>
         <p class="text-sm text-muted">
-          Use this when the browser approving Google consent is not on the Admin host
-          (headless/remote server): after consent, copy the full localhost URL from the browser
-          address bar and paste it here within 10 minutes of clicking Connect Google.
+          If the browser cannot reach the registered callback after consent, copy the full
+          redirect URL from the browser address bar and paste it here within 10 minutes of
+          clicking Connect Google. Use the same Admin session that started the connection.
         </p>
         <div class="form-group">
           <label for="google-redirect-url">Redirect URL from browser</label>
@@ -109,9 +112,11 @@ export const GoogleDocsPage = (status: GoogleStatus) => (
           <li>Configure the OAuth consent screen as External and add your Google account as a test user.</li>
           <li>Create a <strong>Web application</strong> OAuth client.</li>
           <li>
-            Register this authorized redirect URI: <code>{status.redirectUri}</code> (register
-            exactly this URI; if your browser is on another machine the redirect page will not
-            load — use the manual completion card above instead)
+            {redirectUriError ? "Correct or clear the invalid redirect URI below first." : (
+              <>Register this authorized redirect URI: <code>{status.redirectUri}</code> (register
+              exactly this URI; localhost callbacks on another machine may require the manual
+              completion card above)</>
+            )}
           </li>
           <li>
             Copy the client ID and secret into the form below. Testing-mode projects expire refresh tokens
@@ -136,6 +141,21 @@ export const GoogleDocsPage = (status: GoogleStatus) => (
             placeholder={status.hasSecret ? `Saved (${status.maskedSecret}) — leave blank to keep` : "Client secret"}
           />
         </div>
+        <div class="form-group">
+          <label for="google-custom-redirect-uri">Public HTTPS redirect URI (optional)</label>
+          <input
+            type="url"
+            id="google-custom-redirect-uri"
+            value={status.customRedirectUri}
+            placeholder="https://admin.example.com/api/auth/google/callback"
+            autocomplete="off"
+          />
+          <p class="text-sm text-muted">
+            Leave blank to use the localhost callback. For a reverse proxy, enter the exact HTTPS
+            callback registered in Google Cloud; changes apply when saved, without restarting.
+            Connect from the same HTTPS origin as the configured callback.
+          </p>
+        </div>
         <div id="google-client-status" class="text-sm text-muted" style="margin-bottom:8px;" />
         <button type="button" onclick="saveGoogleClient()">Save client</button>
       </div>
@@ -145,6 +165,7 @@ export const GoogleDocsPage = (status: GoogleStatus) => (
           var statusEl = document.getElementById('google-client-status');
           var clientId = document.getElementById('google-client-id').value.trim();
           var clientSecret = document.getElementById('google-client-secret').value.trim();
+          var redirectUri = document.getElementById('google-custom-redirect-uri').value.trim();
           if (!clientId) {
             statusEl.textContent = 'Client ID is required';
             statusEl.style.color = 'var(--danger)';
@@ -155,7 +176,7 @@ export const GoogleDocsPage = (status: GoogleStatus) => (
           fetch('/api/google/client', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ clientId: clientId, clientSecret: clientSecret }),
+            body: JSON.stringify({ clientId: clientId, clientSecret: clientSecret, redirectUri: redirectUri }),
           })
             .then(function(r) {
               if (!r.ok) { return r.json().then(function(d) { throw new Error(d.error || 'Failed to save'); }); }
