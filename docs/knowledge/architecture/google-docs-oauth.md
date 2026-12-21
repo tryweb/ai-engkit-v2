@@ -38,7 +38,7 @@ Google cannot reuse the GitHub device-flow pattern: Google's limited-input devic
 - MCP tests: `scripts/google-docs-mcp.test.ts` (21 tests: URL parsing/error taxonomy, Docs→Markdown conversion incl. tables/tabs/truncation, silent refresh + reauthorization error, 403/404 mapping, Docs append/replace-all request shapes, Sheets read/write incl. range-fit validation and first-grid-sheet selection, JSON-RPC handshake/tools with no token leakage) — pass.
 - Runtime: `docker build --check` clean; full image build succeeded and the baked `google-docs-mcp` answered initialize/tools-list inside the built image; Playwright smoke (`e2e/google-docs.spec.ts`) passed against a locally running Admin (not-configured → configured, secret masked); `entrypoint.d/02-init-config.test.sh`, compose renders for prod/dev, and `test/test-compose-isolation.sh` (+ overlay allowlist sync) pass.
 - V2 dev stack verification (2026-12-20): dev stack rebuilt with the new image (`docker compose --env-file .env.dev -f docker-compose.dev.yml -f /tmp/opencode/admin-bind-override.yml up -d`, the override replicating the pre-existing dev mounts); via the compose gateway `:8083`, unauthenticated status is 401, the Google page renders the derived `http://localhost:8083` redirect URI, client save masks the secret, Playwright smoke passes, dev ai-dev `opencode.json` contains the `google-docs` server + `google-docs_*` allow rule, the baked binary answers the MCP handshake and not-connected errors, fake-token calls against the real Google endpoints map 401/`invalid_grant` to the authorization-expired message, and `opencode mcp list` (from the workspace dir) reports `google-docs connected` alongside the other four servers. Fake test state was cleaned from the dev volumes afterward. After the manual-callback addition, the dev stack was rebuilt/redeployed again and rechecked live: the page renders the manual-completion card, malformed pastes return 400 guidance, and stale-state pastes return the expired-link guidance.
-- Pending operator verification: live Google round-trip (real account, Docs write on owned/viewer-only files, Sheets update/append) is checklist-only for now — see `openspec/changes/google-docs-oauth/manual-verification.md`.
+- Operator verification: live Google round-trip (real account, Docs write on owned/viewer-only files, Sheets update/append) was completed by the operator on 2026-12-21 — see `openspec/changes/archive/2026-12-21-google-docs-oauth/manual-verification.md` (operator live verification completed 2026-12-21).
 
 ## Related Files
 
@@ -48,7 +48,8 @@ Google cannot reuse the GitHub device-flow pattern: Google's limited-input devic
 - `scripts/google-docs-mcp.ts` — baked stdio MCP server (Docs/Sheets read/write tools)
 - `entrypoint.d/02-init-config.sh` — `google-docs` MCP registration + allow rule
 - `docker-compose.yml`, `docker-compose.dev.yml` — `google-config-v2` volume (ai-dev only), `ADMIN_V2_PORT` pass-through to ai-admin
-- `openspec/changes/google-docs-oauth/` — proposal, `google-workspace-access` spec, design, tasks, manual verification checklist
+- `openspec/changes/archive/2026-12-21-google-docs-oauth/` — archived proposal/specs/design/tasks/manual verification checklist; synced main spec at `openspec/specs/google-workspace-access/spec.md`
+- `docs/GOOGLE_AUTHENTICATION.md` — operator guide (GCP setup, Admin connect incl. manual paste, reconnect/rotation, troubleshooting)
 
 ## Tags
 

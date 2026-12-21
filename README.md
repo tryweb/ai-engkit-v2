@@ -200,8 +200,9 @@ Important persistent volumes include (all `-v2` suffixed, never shared with V1):
 | `openchamber-data-v2` | `/home/devuser/.config/openchamber` | OpenChamber settings and themes |
 | `git-config-v2` / `ssh-keys-v2` | Git and SSH config paths | Git identity, credentials, keys |
 | `gh-config-v2` / `glab-config-v2` | GitHub/GitLab CLI paths | CLI authentication state |
+| `google-config-v2` | `/home/devuser/.config/google` | Google OAuth token for Docs/Sheets access |
 
-For HTTPS, SSH, multiple accounts, and credential isolation, see [Git authentication](./docs/GIT_AUTHENTICATION.md).
+For HTTPS, SSH, multiple accounts, and credential isolation, see [Git authentication](./docs/GIT_AUTHENTICATION.md). For connecting your own Google account in Admin so sessions can read/write Google Docs and Sheets, see [Google authentication](./docs/GOOGLE_AUTHENTICATION.md).
 
 ### Providers
 
@@ -245,6 +246,7 @@ image tags or container references while cleanup is running.
 - [Security policy](./SECURITY.md) — threat model, trust assumptions, and reporting
 - [Troubleshooting](./docs/TROUBLESHOOTING.md) — known issues and fixes
 - [Git authentication](./docs/GIT_AUTHENTICATION.md) — HTTPS, SSH, `gh`, and `glab`
+- [Google authentication](./docs/GOOGLE_AUTHENTICATION.md) — Google Docs/Sheets OAuth via Admin, including remote/manual completion
 - [Changelog](./docs/CHANGELOG.md) — release history
 
 Traditional Chinese guides are available for [contributing](./docs/CONTRIBUTING_zh-TW.md) and [security](./docs/SECURITY_zh-TW.md).
