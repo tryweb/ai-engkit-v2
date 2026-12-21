@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { href: "/projects", label: "Projects", icon: "◰" },
   { href: "/separator", label: "", icon: "" },
   { href: "/auth/git-hosting", label: "Git Hosting", icon: "⬣" },
+  { href: "/google-docs", label: "Google Docs", icon: "📄" },
   { href: "/providers", label: "Providers", icon: "🔌" },
   { href: "/agent-models", label: "Agent Models", icon: "◈" },
   { href: "/secrets", label: "Secrets", icon: "🔐" },

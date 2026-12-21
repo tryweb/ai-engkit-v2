@@ -13,6 +13,7 @@ import envRoutes from "./routes/env";
 import upgradeRoutes from "./routes/upgrade";
 import projectRoutes from "./routes/projects";
 import ghAuthRoutes from "./routes/gh-auth";
+import googleAuthRoutes from "./routes/google-auth";
 import glabAuthRoutes from "./routes/glab-auth";
 import gitHostingRoutes from "./routes/git-hosting";
 import gitConfigRoutes from "./routes/git-config";
@@ -96,6 +97,7 @@ async function authGuard(c: any, next: any) {
     path === "/setup" ||
     path === "/api/login" ||
     path === "/api/setup" ||
+    path === "/api/auth/google/callback" ||
     path.startsWith("/static/")
   ) {
     return next();
@@ -137,6 +139,7 @@ app.route("/", envRoutes);
 app.route("/", upgradeRoutes);
 app.route("/", projectRoutes);
 app.route("/", ghAuthRoutes);
+app.route("/", googleAuthRoutes);
 app.route("/", glabAuthRoutes);
 app.route("/", gitHostingRoutes);
 app.route("/", gitConfigRoutes);

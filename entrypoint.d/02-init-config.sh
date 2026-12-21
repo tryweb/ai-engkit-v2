@@ -262,7 +262,7 @@ fi
 # .opencode/agents/sisyphus.md).
 # Merge order below (extra, then managed) lets a user hand-edited
 # default_agent survive restarts: managed wins over this default.
-V2_EXTRA='{"default_agent":"sisyphus","mcp":{"servers":{"context7":{"type":"remote","url":"https://mcp.context7.com/mcp","oauth":false}}},"permissions":[{"action":"context7_*","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_read","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_search","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_glob","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_tree","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_callgraph","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_compose","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_expand","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_session","resource":"*","effect":"allow"}]}'
+V2_EXTRA='{"default_agent":"sisyphus","mcp":{"servers":{"context7":{"type":"remote","url":"https://mcp.context7.com/mcp","oauth":false}}},"permissions":[{"action":"context7_*","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_read","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_search","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_glob","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_tree","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_callgraph","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_compose","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_expand","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_session","resource":"*","effect":"allow"},{"action":"google-docs_*","resource":"*","effect":"allow"}]}'
 
 # V2 runtime: always emit a plugin-free opencode.json (no OMO runtime).
 PLUGINS=""
@@ -289,6 +289,11 @@ OPCODE_CONFIG=$(jq -n \
       "lean-ctx": {
         type: "local",
         command: ["lean-ctx"],
+        enabled: true
+      },
+      "google-docs": {
+        type: "local",
+        command: ["google-docs-mcp"],
         enabled: true
       }
     }

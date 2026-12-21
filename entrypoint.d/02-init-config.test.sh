@@ -348,7 +348,19 @@ assert_v2_default_agent_wiring() {
   test "$(jq -n '{"default_agent":"plan"} | {agent: (.agent // {}), providers: (.providers // {})} + (if has("default_agent") then {default_agent} else {} end) | .default_agent' -r)" = "plan"
 }
 
+assert_google_docs_mcp_registration() {
+  # Static wiring (same style as assert_v2_default_agent_wiring): the baked
+  # google-docs MCP server is registered in OPCODE_CONFIG and its tools are
+  # allow-listed in V2_EXTRA so shell-denied agents can use them.
+  grep -Fq '"google-docs": {' "$ENTRYPOINT_FILE"
+  grep -Fq 'command: ["google-docs-mcp"]' "$ENTRYPOINT_FILE"
+  local extra_line
+  extra_line="$(grep '^V2_EXTRA=' "$ENTRYPOINT_FILE")"
+  ( eval "$extra_line"; printf '%s' "$V2_EXTRA" ) | jq -e '.permissions[] | select(.action == "google-docs_*" and .effect == "allow")' >/dev/null
+}
+
 assert_v2_default_agent_wiring
+assert_google_docs_mcp_registration
 assert_normal_sync_is_atomic_and_idempotent
 assert_migration_backup_and_marker_boundary
 if command -v lean-ctx >/dev/null 2>&1; then

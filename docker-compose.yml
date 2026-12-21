@@ -41,6 +41,7 @@ services:
       - ssh-keys-v2:/home/devuser/.ssh
       - gh-config-v2:/home/devuser/.config/gh
       - glab-config-v2:/home/devuser/.config/glab-cli
+      - google-config-v2:/home/devuser/.config/google
       - /var/run/docker.sock:/var/run/docker.sock
     env_file:
       - path: .env
@@ -80,6 +81,7 @@ services:
     environment:
       - ADMIN_PORT=8080
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - ADMIN_V2_PORT=${ADMIN_V2_PORT:-8082}
       # V2 runtime path is unconditional (no OMO).
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/healthz"]
@@ -102,3 +104,4 @@ volumes:
   ssh-keys-v2:
   gh-config-v2:
   glab-config-v2:
+  google-config-v2:

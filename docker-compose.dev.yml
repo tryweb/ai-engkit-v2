@@ -51,6 +51,7 @@ services:
       - ssh-keys-v2dev:/home/devuser/.ssh
       - gh-config-v2dev:/home/devuser/.config/gh
       - glab-config-v2dev:/home/devuser/.config/glab-cli
+      - google-config-v2dev:/home/devuser/.config/google
       - /var/run/docker.sock:/var/run/docker.sock
     env_file:
       - path: .env.dev
@@ -121,6 +122,7 @@ services:
     environment:
       - ADMIN_PORT=8080
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-testadmin123}
+      - ADMIN_V2_PORT=${ADMIN_V2DEV_PORT:-8083}
       - AGENT_MODELS_DEBUG=1
       # V2 runtime path is unconditional (no OMO).
     restart: unless-stopped
@@ -139,3 +141,4 @@ volumes:
   ssh-keys-v2dev:
   gh-config-v2dev:
   glab-config-v2dev:
+  google-config-v2dev:

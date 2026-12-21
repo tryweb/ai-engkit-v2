@@ -295,6 +295,12 @@ COPY --chmod=0755 scripts/pw-mcp.sh /tmp/pw-mcp.sh
 RUN sudo install -m 0755 /tmp/pw-mcp.sh /usr/local/bin/pw-mcp && \
     sudo rm /tmp/pw-mcp.sh
 
+# google-docs-mcp: baked stdio MCP server for Google Docs/Sheets tools.
+# Bun script (shebang) installed without extension, like pw-mcp.
+COPY --chmod=0755 scripts/google-docs-mcp.ts /tmp/google-docs-mcp.ts
+RUN sudo install -m 0755 /tmp/google-docs-mcp.ts /usr/local/bin/google-docs-mcp && \
+    sudo rm /tmp/google-docs-mcp.ts
+
 USER root
 
 # 設定範本存到非 VOLUME 路徑（供 runtime entrypoint 初始化使用）。

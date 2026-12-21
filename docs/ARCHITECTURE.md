@@ -177,6 +177,7 @@ graph TB
 | Providers | `/providers` routes | `OPENCODE_PROVIDER` structured cards; API keys via the key registry (`admin-data-v2/provider-keys.json`, `0600`, never in `.env`) |
 | GitHub Auth | `POST /api/auth/gh/start`, `GET /api/auth/gh/status` | Device code flow for `gh` CLI auth |
 | GitLab Auth | `POST /api/auth/glab/start`, `GET /api/auth/glab/status` | Device code flow for `glab` CLI auth |
+| Google Docs/Sheets Auth | `/google-docs` page, `/api/google/client`, `/api/google/connect`, `/api/auth/google/callback`, `/api/google/status`, `/api/google/disconnect` | Authorization-code + PKCE flow for the operator's own Google account (own GCP client, never shipped); token record lives in the ai-dev-only `google-config-v2` volume; sessions read/write Docs and Sheets values via the baked local `google-docs` MCP server (`google_docs_read/write`, `google_sheets_read/write`), with per-file permission enforced by Google's ACLs for the connected account |
 | Git Config | `GET /api/git/config`, `PUT /api/git/config` | Git identity and credential management |
 | SSH Keys | `GET /api/ssh/keys`, `POST /api/ssh/keys` | SSH key generation and public key display |
 | Secrets | secrets routes | Password updates (reports activation status) |

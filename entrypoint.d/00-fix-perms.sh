@@ -23,6 +23,7 @@ fix_perms "$HOME"/.cache/lean-ctx
 fix_perms "$HOME"/.cache/opencode
 fix_perms "$HOME"/.config/openchamber
 fix_perms "$HOME"/.config/glab-cli
+fix_perms "$HOME"/.config/google
 fix_perms "$HOME"/.config/gh
 fix_perms "$HOME"/.ssh
 fix_perms "$HOME"/.config/git

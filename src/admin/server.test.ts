@@ -59,6 +59,27 @@ test("session cookie is matched by exact name, not substring (oc_ui_session shad
   expect(response.status).toBe(200);
 });
 
+test("Google Docs status API requires an admin session", async () => {
+  const response = await app.request("http://localhost/api/google/status");
+
+  expect(response.status).toBe(401);
+  expect(await response.json()).toEqual({ error: "Unauthorized" });
+});
+
+test("Google Docs page redirects unauthenticated users", async () => {
+  const response = await app.request("http://localhost/google-docs", { redirect: "manual" });
+
+  expect(response.status).toBe(302);
+  expect(response.headers.get("location")).toBe("/login");
+});
+
+test("Google OAuth callback without a session renders guidance instead of a bare 401", async () => {
+  const response = await app.request("http://localhost/api/auth/google/callback?code=x&state=y");
+
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain("Admin session has expired");
+});
+
 test("malformed session signature is rejected, not a server error", async () => {
   // Security regression: crypto.timingSafeEqual throws on length mismatch, so a
   // crafted short signature decoded into a 500 instead of a clean 401/redirect.
