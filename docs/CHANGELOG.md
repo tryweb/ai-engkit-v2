@@ -4,6 +4,7 @@
 - `AI_ENGKIT_DOCKER_SOCK_PATH` knob (`.env`, Admin env editor): set `/dev/null` to run `ai-dev` without host Docker socket access (recreate required, survives upgrades via env merge); `ai-admin` keeps its management socket. Render-tested in `test/test-compose-isolation.sh`.
 
 ### Changed
+- Bump core pins: OpenCode CLI 2.6.6 → 2.6.7, OpenChamber 2.11.1 → 2.11.2, lean-ctx 3.12.25 → 3.12.26 (derived `BUN_VERSION` unchanged at 1.4.5). Validated in an isolated eval image/stack before pinning: build gates, update-guard registration for OpenChamber 2.11.2 (anchors verified against the published tarball), runtime serve/plugin-load/wait-endpoint probes, and 2.11.1 `settings.json` migration stability across restart.
 - Entrypoint now emits the native OpenCode V2 `opencode.json` shape: `plugins` key, MCP servers nested under `mcp.servers` (no legacy `enabled` field), and lean-ctx `codemode: false` so `ctx_*` tools are exposed directly instead of hidden in Code Mode (`test-v2.sh`/`run-tests.sh` assertions updated).
 - Retire lean-ctx automatic routing permanently (2026-12 decision): the G0–G4 evaluation line is no longer maintained as a routing gate because OpenCode V2 has no lean-ctx hook surface; lean-ctx remains explicit-call only. AGENTS authority guidance and its guard test updated; evidence in `docs/knowledge/maintenance/lean-ctx-auto-routing-retired.md`.
 

@@ -132,6 +132,21 @@ The OpenChamber `1.19.0 → 1.20.0` upgrade was validated with:
 - `settings.json` remained stable across restart: 4 projects, 4 unique IDs,
   and 4 unique paths before and after.
 
+## Evidence (2026-12-22, 2.11.1 → 2.11.2 eval)
+
+- Guard anchors verified against the published `@openchamber/web@2.11.2`
+  tarball (sha256 `71a43d91…`): `classify` = apply ×3;
+  `package-manager.js`/`routes.js` byte-identical to 2.11.1,
+  `openchamber-routes.js` drift outside the anchor. Registered
+  `"2.11.2": PATCHES_V2_8_0`; harness 28 passed incl. published-package run.
+- Isolated eval stack (candidate built by `--build-arg`, fresh volumes):
+  serve healthy, CLI guard seam refuses, both baked plugins load, Admin's
+  experimental wait endpoint probes 204.
+- Migration: a live 2.11.1 `settings.json` copied into the 2.11.2 eval
+  stack survived boot + restart with identical `defaultModel`, project
+  count/IDs/paths. Fresh-install volumes have no `settings.json` until
+  first setup — the restart-stability comparison needs a seeded file.
+
 ## Related Files
 
 - `Dockerfile`

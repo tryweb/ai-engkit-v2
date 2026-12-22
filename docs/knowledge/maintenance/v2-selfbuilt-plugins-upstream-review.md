@@ -62,6 +62,22 @@ When the Dockerfile pin moves, before promote:
 3. Record the outcome as a dated addendum in this file (keep / shrink /
    retire per plugin). No addendum = no upstream-substitution claim.
 
+### Addendum 2026-12-22 (OpenCode CLI 2.6.6 → 2.6.7 bump)
+
+- Release-note scan of upstream v2.6.7 (2026-12-22): no graduation of the
+  retry hook or `experimental.model.resolve`, and nothing covering the repo
+  todo-store continuation semantics. **Keep both plugins** as the mechanism
+  of record; no shrink/retire claim.
+- Upstream touched the plugin-ABI schema (`schema/v2.json`,
+  `opencode-plugin.d.ts`); the baked plugins are rebuilt against
+  `@opencode/plugin@2.6.7` in the image build and were verified loading in
+  the isolated eval stack (`setup start` logged for both on fresh-location
+  activation, equivalent to `test-v2.sh cell1`'s load assertion).
+- Upstream removed the agent `wait` **tool**; the HTTP endpoint Admin uses
+  (`POST /api/experimental/session/{id}/wait`) is unaffected — probed `204`
+  on a live session in the eval stack (stable `/api/session/{id}/wait`
+  remains `404`, as before).
+
 Until then: `b1-routing` and `m3-enforcer` remain the mechanism of record.
 Complexity hotspots (`handleFailure`, `handleIdle`) are refactoring debt to
 pay down opportunistically, not rewrite triggers.

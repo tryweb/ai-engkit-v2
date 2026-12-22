@@ -67,6 +67,12 @@ admin `/healthz` answered 200 via the bridge gateway, `test-v2.sh` cells
 clean — all on the candidate image. Plain recreate without the override
 failed reproducibly (3 attempts).
 
+2026-12-22, core bump redeploy (commit `2059dfe`: OpenCode CLI 2.6.7,
+OpenChamber 2.11.2, lean-ctx 3.12.26): plain `up -d --build` recreated
+`ai-dev` fine but `ai-admin` failed with the identical `move_mount`
+error; the same override restored it. `ai-dev` healthy on the new pins,
+admin `/healthz` 200, `test/test-v2.sh all` exit 0 (cells 1–3 PASS).
+
 ## Related Files
 
 - `docker-compose.dev.yml` (`ai-admin` volumes)
