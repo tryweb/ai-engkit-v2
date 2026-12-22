@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+
+## [2.2.9] - 2026-12-22
+
 ### Added
 - `AI_ENGKIT_DOCKER_SOCK_PATH` knob (`.env`, Admin env editor): set `/dev/null` to run `ai-dev` without host Docker socket access (recreate required, survives upgrades via env merge); `ai-admin` keeps its management socket. Render-tested in `test/test-compose-isolation.sh`.
 
@@ -11,6 +14,11 @@
 ### Documentation
 - Record the per-OpenCode-bump upstream review cadence for the self-built `b1-routing`/`m3-enforcer` plugins and the prod-like upgrade/DB-maintenance verification runbook (`docs/knowledge/maintenance/v2-selfbuilt-plugins-upstream-review.md`).
 - Fix the upgrade description to match the health-gated wait in `upgrade-v2.sh`.
+
+### Changed
+- Upgrade OpenCode from 2.6.6 to 2.6.7.
+- Upgrade OpenChamber from 2.11.1 to 2.11.2.
+- Upgrade lean-ctx from 3.12.25 to 3.12.26.
 
 ## [2.2.8] - 2026-12-21
 
@@ -3018,7 +3026,8 @@
 
 ## Format
 
-[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.8...HEAD
+[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.9...HEAD
+[2.2.9]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.8...v2.2.9
 [2.2.8]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.7...v2.2.8
 [2.2.7]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.6...v2.2.7
 [2.2.6]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.5...v2.2.6
