@@ -71,9 +71,11 @@ if [ -f "$TASK_7_DIR/g0-classification.json" ] && [ -f "$TASK_8_DIR/verdict-cons
   (cd "$TASK_8_DIR" && sha256sum -c SHA256SUMS >/dev/null)
 fi
 
-# Fail-closed routing lines must be present in the authority block.
-grep -Fqx -- '- Repository routing state is fail-closed: automatic Read, Search, and Shell routing is disabled after the task-7 G0 verdict `disable-routing`; no runtime routing toggle exists.' <<<"$template_authority"
-grep -Fqx -- '- Re-enable requires a new isolated passing G0-G4 evaluation and an explicit repository guidance decision; it is never an automatic toggle.' <<<"$template_authority"
+# Fail-closed + retired routing lines must be present in the authority block
+# (2026-12: auto-routing evaluation line retired; see
+# docs/knowledge/maintenance/lean-ctx-auto-routing-retired.md).
+grep -Fqx -- '- Repository routing state is fail-closed and retired: automatic Read, Search, and Shell routing stays disabled permanently (2026-12 decision, `disable-routing`); no runtime routing toggle exists and no re-evaluation is planned.' <<<"$template_authority"
+grep -Fqx -- '- Do not pursue a G0-G4 re-evaluation for routing: OpenCode V2 has no lean-ctx hook surface to route with, so the evaluation line is retired (see `docs/knowledge/maintenance/lean-ctx-auto-routing-retired.md`); lean-ctx stays explicit-call only.' <<<"$template_authority"
 if grep -Eiq 'automatic (read|search|shell) routing[^.]*\b(enabled|must|mandatory|required)\b|\b(must|required|mandatory)\b[^.]*automatic (read|search|shell) routing' <<<"$template_authority"; then
   echo "authority block contains automatic mandatory routing" >&2
   exit 1

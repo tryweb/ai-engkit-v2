@@ -42,7 +42,11 @@ services:
       - gh-config-v2:/home/devuser/.config/gh
       - glab-config-v2:/home/devuser/.config/glab-cli
       - google-config-v2:/home/devuser/.config/google
-      - /var/run/docker.sock:/var/run/docker.sock
+      # Host Docker socket for DooD workflows inside ai-dev. Set
+      # AI_ENGKIT_DOCKER_SOCK_PATH=/dev/null in .env (and recreate) to run
+      # ai-dev without Docker daemon access; ai-admin keeps its own socket
+      # either way (management plane). See .env.example / SECURITY.md.
+      - ${AI_ENGKIT_DOCKER_SOCK_PATH:-/var/run/docker.sock}:/var/run/docker.sock
     env_file:
       - path: .env
         required: false

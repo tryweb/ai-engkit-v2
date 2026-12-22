@@ -32,14 +32,14 @@ describe("managed V2 startup configuration", () => {
           env: {
             ...Bun.env,
             OPCODE_CONFIG_FILE: path,
-            OPCODE_CONFIG: '{"plugin":[],"mcp":{"codegraph":{"enabled":true}}}',
+            OPCODE_CONFIG: '{"plugins":[],"mcp":{"servers":{"codegraph":{"type":"local","command":["codegraph","serve","--mcp"]}}}}',
             V2_EXTRA: '{"default_agent":"sisyphus"}',
           },
         });
         const [stdout, stderr, exitCode] = await Promise.all([new Response(process.stdout).text(), new Response(process.stderr).text(), process.exited]);
         expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
         const parsed: unknown = JSON.parse(stdout);
-        expect(parsed).toMatchObject({ plugin: [], mcp: { codegraph: { enabled: true } } });
+        expect(parsed).toMatchObject({ plugins: [], mcp: { servers: { codegraph: { type: "local", command: ["codegraph", "serve", "--mcp"] } } } });
         expect(parsed).toMatchObject({ agent: original.agent, providers: original.providers });
       } finally {
         await rm(directory, { recursive: true, force: true });

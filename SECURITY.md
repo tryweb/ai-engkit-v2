@@ -68,7 +68,7 @@ services:
 
 ### 3. Treat Docker socket access as privileged
 
-If your use case does not require Docker access inside the container, disable it.
+If your use case does not require Docker access inside the `ai-dev` workspace container, set `AI_ENGKIT_DOCKER_SOCK_PATH=/dev/null` in `.env` and recreate `ai-dev` (`make up`); Docker commands inside `ai-dev` will then fail. The `ai-admin` service keeps its own socket for management and upgrade tasks, so this reduces only the agent workspace's privilege — treat the Admin service as privileged regardless.
 
 If it is required, treat the environment as privileged and trusted.
 

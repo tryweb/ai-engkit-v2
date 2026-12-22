@@ -201,8 +201,8 @@ echo "--- Config Files ---"
 assert_file_exists "opencode.json exists" "/home/devuser/.config/opencode/opencode.json"
 assert_file_exists "settings.json exists" "/home/devuser/.config/openchamber/settings.json"
 
-OPCODE_PLUGINS=$(docker exec "$CONTAINER" jq -r '.plugin | length' ~/.config/opencode/opencode.json 2>/dev/null || \
-  docker exec "$CONTAINER" sh -c 'jq -r ".plugin | length" ~/.config/opencode/opencode.json' 2>/dev/null || echo "0")
+OPCODE_PLUGINS=$(docker exec "$CONTAINER" jq -r '(.plugins // .plugin // []) | length' ~/.config/opencode/opencode.json 2>/dev/null || \
+  docker exec "$CONTAINER" sh -c 'jq -r "(.plugins // .plugin // []) | length" ~/.config/opencode/opencode.json' 2>/dev/null || echo "0")
 if [ "$OPCODE_PLUGINS" -gt 0 ] 2>/dev/null; then
   pass "opencode.json has $OPCODE_PLUGINS plugin(s)"
 else
@@ -450,8 +450,11 @@ else
 fi
 
 # CodeGraph installs its agent configuration via MCP, not a SKILL.md file
-# Check both `.mcp.codegraph` (entrypoint format) and `.mcpServers.codegraph` (codegraph install format)
-if docker exec "$CONTAINER" sh -c 'jq -r ".mcp.codegraph // empty" /home/devuser/.config/opencode/opencode.json 2>/dev/null | grep -q "codegraph"'; then
+# Check the native V2 `.mcp.servers.codegraph` first, then the legacy
+# `.mcp.codegraph` (entrypoint format) and `.mcpServers.codegraph` fallbacks
+if docker exec "$CONTAINER" sh -c 'jq -r ".mcp.servers.codegraph // empty" /home/devuser/.config/opencode/opencode.json 2>/dev/null | grep -q "codegraph"'; then
+  pass "codegraph MCP server configured in opencode.json (.mcp.servers.codegraph)"
+elif docker exec "$CONTAINER" sh -c 'jq -r ".mcp.codegraph // empty" /home/devuser/.config/opencode/opencode.json 2>/dev/null | grep -q "codegraph"'; then
   pass "codegraph MCP server configured in opencode.json (.mcp.codegraph)"
 elif docker exec "$CONTAINER" sh -c 'jq -r ".mcpServers.codegraph // empty" /home/devuser/.config/opencode/opencode.json 2>/dev/null | grep -q "codegraph"'; then
   pass "codegraph MCP server configured in opencode.json (.mcpServers.codegraph - legacy)"
@@ -461,7 +464,7 @@ else
 fi
 
 # Playwright MCP — should be baked into the image for E2E browser-driven verification
-if docker exec "$CONTAINER" sh -c 'jq -e ".mcp.playwright | type == \"object\"" /home/devuser/.config/opencode/opencode.json 2>/dev/null >/dev/null'; then
+if docker exec "$CONTAINER" sh -c 'jq -e "(.mcp.servers.playwright // .mcp.playwright) | type == \"object\"" /home/devuser/.config/opencode/opencode.json 2>/dev/null >/dev/null'; then
   pass "playwright MCP server configured in opencode.json"
 else
   fail "playwright MCP server not configured in opencode.json"
@@ -724,11 +727,11 @@ else
   fail "pw-mcp wrapper not found in PATH"
 fi
 
-CONFIG_PW_CMD=$(docker exec "$CONTAINER" sh -c 'jq -r ".mcp.playwright.command | join(\" \")" /home/devuser/.config/opencode/opencode.json 2>/dev/null')
+CONFIG_PW_CMD=$(docker exec "$CONTAINER" sh -c 'jq -r "(.mcp.servers.playwright // .mcp.playwright).command | join(\" \")" /home/devuser/.config/opencode/opencode.json 2>/dev/null')
 if [ "$CONFIG_PW_CMD" = "pw-mcp" ]; then
-  pass "opencode.json mcp.playwright uses pw-mcp wrapper"
+  pass "opencode.json mcp.servers.playwright uses pw-mcp wrapper"
 else
-  fail "opencode.json mcp.playwright command is '${CONFIG_PW_CMD}', expected 'pw-mcp'"
+  fail "opencode.json mcp.servers.playwright command is '${CONFIG_PW_CMD}', expected 'pw-mcp'"
 fi
 
 WRAPPER_VERSION=$(docker exec "$CONTAINER" sh -c 'playwright-mcp --version 2>/dev/null' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)

@@ -1,5 +1,15 @@
 ## [Unreleased]
 
+### Added
+- `AI_ENGKIT_DOCKER_SOCK_PATH` knob (`.env`, Admin env editor): set `/dev/null` to run `ai-dev` without host Docker socket access (recreate required, survives upgrades via env merge); `ai-admin` keeps its management socket. Render-tested in `test/test-compose-isolation.sh`.
+
+### Changed
+- Entrypoint now emits the native OpenCode V2 `opencode.json` shape: `plugins` key, MCP servers nested under `mcp.servers` (no legacy `enabled` field), and lean-ctx `codemode: false` so `ctx_*` tools are exposed directly instead of hidden in Code Mode (`test-v2.sh`/`run-tests.sh` assertions updated).
+- Retire lean-ctx automatic routing permanently (2026-12 decision): the G0–G4 evaluation line is no longer maintained as a routing gate because OpenCode V2 has no lean-ctx hook surface; lean-ctx remains explicit-call only. AGENTS authority guidance and its guard test updated; evidence in `docs/knowledge/maintenance/lean-ctx-auto-routing-retired.md`.
+
+### Documentation
+- Record the per-OpenCode-bump upstream review cadence for the self-built `b1-routing`/`m3-enforcer` plugins and the prod-like upgrade/DB-maintenance verification runbook (`docs/knowledge/maintenance/v2-selfbuilt-plugins-upstream-review.md`).
+- Fix the upgrade description to match the health-gated wait in `upgrade-v2.sh`.
 
 ## [2.2.8] - 2026-12-21
 

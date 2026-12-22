@@ -265,6 +265,14 @@ fi
 V2_EXTRA='{"default_agent":"sisyphus","mcp":{"servers":{"context7":{"type":"remote","url":"https://mcp.context7.com/mcp","oauth":false}}},"permissions":[{"action":"context7_*","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_read","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_search","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_glob","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_tree","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_callgraph","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_compose","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_expand","resource":"*","effect":"allow"},{"action":"lean-ctx_ctx_session","resource":"*","effect":"allow"},{"action":"google-docs_*","resource":"*","effect":"allow"}]}'
 
 # V2 runtime: always emit a plugin-free opencode.json (no OMO runtime).
+# Native V2 shape only (https://opencode.ai/docs/mcp-servers): plugins are
+# declared under `plugins` (the baked b1-routing/m3-enforcer still load via
+# global-dir auto-discovery) and MCP servers nest under `mcp.servers`
+# (V2 does not place server names directly under `mcp`; stop conditions use
+# `disabled`, so no `enabled` field is emitted). lean-ctx sets
+# `codemode: false` because OpenCode 2.x Code Mode can hide
+# ctx_read/ctx_search/ctx_patch inside `execute` (upstream lean-ctx #2295);
+# this entrypoint only runs on the V2 line, so the 2.x-only key is safe.
 PLUGINS=""
 PLUGIN_JSON="[]"
 echo "V2 runtime: writing plugin-free opencode.json"
@@ -274,27 +282,26 @@ OPCODE_CONFIG=$(jq -n \
   --arg playwright_mcp_version "${PLAYWRIGHT_MCP_VERSION}" \
   '{
     "$schema": "https://opencode.ai/config.json",
-    plugin: $plugins,
+    plugins: $plugins,
     mcp: {
-      codegraph: {
-        type: "local",
-        command: ["codegraph", "serve", "--mcp"],
-        enabled: true
-      },
-      playwright: {
-        type: "local",
-        command: ["pw-mcp"],
-        enabled: true
-      },
-      "lean-ctx": {
-        type: "local",
-        command: ["lean-ctx"],
-        enabled: true
-      },
-      "google-docs": {
-        type: "local",
-        command: ["google-docs-mcp"],
-        enabled: true
+      servers: {
+        codegraph: {
+          type: "local",
+          command: ["codegraph", "serve", "--mcp"]
+        },
+        playwright: {
+          type: "local",
+          command: ["pw-mcp"]
+        },
+        "lean-ctx": {
+          type: "local",
+          command: ["lean-ctx"],
+          codemode: false
+        },
+        "google-docs": {
+          type: "local",
+          command: ["google-docs-mcp"]
+        }
       }
     }
   }')

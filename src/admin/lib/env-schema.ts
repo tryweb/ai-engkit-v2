@@ -15,6 +15,7 @@ export const ENV_SCHEMA: EnvSchemaEntry[] = [
   { key: "CHAMBER_PORT", type: "port", description: "OpenChamber port" },
   { key: "BACKUP_RETENTION", type: "number", description: "Number of backups to retain" },
   { key: "WORKSPACE_PATH", type: "text", description: "Workspace path (bind mount)" },
+  { key: "AI_ENGKIT_DOCKER_SOCK_PATH", type: "text", description: "Docker socket mounted into ai-dev (/var/run/docker.sock default; /dev/null disables Docker access in the workspace container, recreate required)" },
   { key: "APT_PACKAGES", type: "text", description: "Extra apt packages installed at container startup" },
   { key: "BREW_PACKAGES", type: "text", description: "Extra Homebrew packages installed at container startup" },
   { key: "BUN_PACKAGES", type: "text", description: "Extra global bun packages installed at container startup" },

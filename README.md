@@ -99,7 +99,7 @@ Upgrade with the same script the installer fetched (or pipe it directly):
 # or: curl -fsSL https://raw.githubusercontent.com/tryweb/ai-engkit-v2/main/upgrade-v2.sh | bash
 ```
 
-The upgrade script backs up the Compose file and `.env` into `backup_v2_<timestamp>/`, downloads the latest Compose configuration, merges newly introduced variables without overwriting custom values, pulls the image, recreates the services, waits for them to report running, and prunes old backups beyond `BACKUP_RETENTION` (default 5). The V2 line never shares state with V1 or the dev stack — the upgrade refuses to run outside a V2 install directory and warns on legacy V1 volumes.
+The upgrade script backs up the Compose file and `.env` into `backup_v2_<timestamp>/`, downloads the latest Compose configuration, merges newly introduced variables without overwriting custom values, pulls the image, recreates the services, waits for their health checks to report healthy (falling back to running where a service defines no healthcheck), and prunes old backups beyond `BACKUP_RETENTION` (default 5). The V2 line never shares state with V1 or the dev stack — the upgrade refuses to run outside a V2 install directory and warns on legacy V1 volumes.
 
 An explicit legacy `AI_ENGKIT_VERSION=v2` pin in `.env` is changed to `latest` after backup; an unset value follows the `:latest` default. Explicit release pins for the new image repository are preserved; pins for the old image repository are migrated to `latest`. A pin must exist in the image repository or the pull will fail. To avoid a shell variable overriding the saved setting, unset an exported `AI_ENGKIT_VERSION` before running the upgrade. Interpolated or duplicate version assignments are refused and must be resolved manually. Back up important volumes and verify the database snapshot independently before upgrading: the script may skip the snapshot if it cannot create it.
 
@@ -170,6 +170,7 @@ Copy `.env.example` to `.env` when configuring a checkout manually for productio
 | `OPENCHAMBER_UI_PASSWORD` | `chamber` in example | OpenChamber password; replace the example value |
 | `OPENCHAMBER_HOST` | `0.0.0.0` | Bind address for OpenChamber |
 | `ADMIN_PASSWORD` | **required** | Admin Dashboard password; installer prompts for it |
+| `AI_ENGKIT_DOCKER_SOCK_PATH` | `/var/run/docker.sock` | Host Docker socket mounted into `ai-dev`. Set to `/dev/null` to run the workspace container without Docker daemon access (recreate required); `ai-admin` keeps its management socket either way |
 | `OPENCODE_PROVIDER` | unset | Custom provider JSON injected into `opencode.json` |
 | `WORKSPACE_PATH` | named volume | Set an absolute host path for a bind-mounted workspace |
 | `BACKUP_RETENTION` | `5` | Number of upgrade backups to retain |

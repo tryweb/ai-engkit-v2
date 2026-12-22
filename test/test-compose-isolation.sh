@@ -132,4 +132,25 @@ fi
 rm -rf "$sentinel_dir"
 trap - EXIT
 
+# --- Docker socket mode (ai-dev only) ---
+# Default mounts the host Docker socket into ai-dev (DooD). Setting
+# AI_ENGKIT_DOCKER_SOCK_PATH=/dev/null in .env disables daemon access for
+# the workspace container only; ai-admin keeps its management socket.
+# The knob is interpolated in both compose files and survives upgrades
+# because merge_env preserves existing .env values.
+socket_source() { # $1 = rendered compose json, $2 = service
+  printf '%s' "$1" | jq -r --arg svc "$2" '[.services[$svc].volumes[]? | select(.target == "/var/run/docker.sock") | .source] | first // empty'
+}
+prod_json="$(docker compose -f docker-compose.yml config --format json)"
+[ "$(socket_source "$prod_json" ai-dev)" = "/var/run/docker.sock" ] \
+  || fail "default ai-dev docker socket source is '$(socket_source "$prod_json" ai-dev)', expected /var/run/docker.sock"
+nodocker_json="$(AI_ENGKIT_DOCKER_SOCK_PATH=/dev/null docker compose -f docker-compose.yml config --format json)"
+[ "$(socket_source "$nodocker_json" ai-dev)" = "/dev/null" ] \
+  || fail "AI_ENGKIT_DOCKER_SOCK_PATH=/dev/null did not disable the ai-dev docker socket (got '$(socket_source "$nodocker_json" ai-dev)')"
+[ "$(socket_source "$nodocker_json" ai-admin)" = "/var/run/docker.sock" ] \
+  || fail "ai-admin docker socket must stay mounted in nodocker mode (management plane)"
+dev_nodocker_json="$(AI_ENGKIT_DOCKER_SOCK_PATH=/dev/null docker compose --env-file .env.dev -f docker-compose.dev.yml config --format json)"
+[ "$(socket_source "$dev_nodocker_json" ai-dev)" = "/dev/null" ] \
+  || fail "AI_ENGKIT_DOCKER_SOCK_PATH=/dev/null did not disable the dev ai-dev docker socket"
+
 printf 'compose isolation: PASS\n'

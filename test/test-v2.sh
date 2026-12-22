@@ -56,8 +56,8 @@ cell1() {
   docker exec ai-engkit-v2dev test ! -e /home/devuser/.bun/install/global/node_modules/7zip-bin/win
   echo "PASS: Windows-only 7-Zip executables excluded from Linux image"
 
-  [ "$(docker exec ai-engkit-v2dev jq -c '.plugin' /home/devuser/.config/opencode/opencode.json)" = "[]" ]
-  echo "PASS: opencode.json plugin-free"
+  [ "$(docker exec ai-engkit-v2dev jq -c '.plugins' /home/devuser/.config/opencode/opencode.json)" = "[]" ]
+  echo "PASS: opencode.json plugin-free (native V2 plugins key)"
   [ "$(docker exec ai-engkit-v2dev jq -r '.default_agent' /home/devuser/.config/opencode/opencode.json)" = "sisyphus" ]
   echo "PASS: opencode.json default_agent is sisyphus"
   docker exec ai-engkit-v2dev test ! -f /home/devuser/.omo/omo.jsonc
@@ -229,9 +229,12 @@ cell2() {
   [ "$(docker exec ai-engkit-v2dev jq -c '.lsp // null' /home/devuser/.config/opencode/opencode.json)" = 'null' ]
   echo "PASS: v2 opencode.json carries no lsp block (no language servers)"
 
-  # 2. MCP config intact (presence, not runtime).
-  [ "$(docker exec ai-engkit-v2dev jq -c '.mcp | keys | sort' /home/devuser/.config/opencode/opencode.json)" = '["codegraph","google-docs","lean-ctx","playwright","servers"]' ]
-  echo "PASS: v2 mcp block has codegraph/google-docs/lean-ctx/playwright (+ servers)"
+  # 2. MCP config intact (presence, not runtime). Native V2 shape: every
+  # server nests under mcp.servers (no legacy names directly under mcp).
+  [ "$(docker exec ai-engkit-v2dev jq -c '.mcp.servers | keys | sort' /home/devuser/.config/opencode/opencode.json)" = '["codegraph","context7","google-docs","lean-ctx","playwright"]' ]
+  echo "PASS: v2 mcp.servers has codegraph/context7/google-docs/lean-ctx/playwright (native V2 shape)"
+  docker exec ai-engkit-v2dev jq -e '.mcp.servers["lean-ctx"] == {"type":"local","command":["lean-ctx"],"codemode":false}' /home/devuser/.config/opencode/opencode.json >/dev/null
+  echo "PASS: v2 lean-ctx MCP sets codemode:false (ctx_* exposed directly, not hidden in Code Mode)"
 
   # 2b. context7 is self-registered on the V2 line (no OMO to inject it):
   # remote transport, OAuth off, and allowed for every agent.
@@ -258,8 +261,8 @@ cell2() {
   # 2d. google-docs MCP (Google Docs/Sheets OAuth tools) is registered as a
   # local server and its read/write tools are allow-listed for every agent
   # (write permission itself is enforced by Google ACLs, not this rule).
-  docker exec ai-engkit-v2dev jq -e '.mcp["google-docs"] == {"type":"local","command":["google-docs-mcp"],"enabled":true}' /home/devuser/.config/opencode/opencode.json >/dev/null
-  echo "PASS: v2 registers mcp.google-docs (local google-docs-mcp)"
+  docker exec ai-engkit-v2dev jq -e '.mcp.servers["google-docs"] == {"type":"local","command":["google-docs-mcp"]}' /home/devuser/.config/opencode/opencode.json >/dev/null
+  echo "PASS: v2 registers mcp.servers.google-docs (local google-docs-mcp)"
   docker exec ai-engkit-v2dev jq -e '.permissions | any(.action == "google-docs_*" and .effect == "allow")' /home/devuser/.config/opencode/opencode.json >/dev/null
   echo "PASS: v2 allows google-docs_* globally"
   docker exec ai-engkit-v2dev test -x /usr/local/bin/google-docs-mcp

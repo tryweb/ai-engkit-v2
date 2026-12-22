@@ -5,8 +5,8 @@
 
 - CodeGraph is the first authority for indexed source, symbols, dependencies, and source and flow tracing.
 - For correctness-sensitive source operations, use native anchored read/edit tools; use direct LSP diagnostics (V1 only — on V2 use project check-command output per v2 Diagnostics Policy below), direct tests/builds, and direct git commands for correctness claims about diagnostics, tests, git, and writes.
-- Repository routing state is fail-closed: automatic Read, Search, and Shell routing is disabled after the task-7 G0 verdict `disable-routing`; no runtime routing toggle exists.
-- Re-enable requires a new isolated passing G0-G4 evaluation and an explicit repository guidance decision; it is never an automatic toggle.
+- Repository routing state is fail-closed and retired: automatic Read, Search, and Shell routing stays disabled permanently (2026-12 decision, `disable-routing`); no runtime routing toggle exists and no re-evaluation is planned.
+- Do not pursue a G0-G4 re-evaluation for routing: OpenCode V2 has no lean-ctx hook surface to route with, so the evaluation line is retired (see `docs/knowledge/maintenance/lean-ctx-auto-routing-retired.md`); lean-ctx stays explicit-call only.
 - lean-ctx remains available for memory and knowledge tools such as `ctx_knowledge` and `ctx_session`, and for non-authoritative exploration with `ctx_read` or `ctx_shell`.
 - Raw hatches such as `LEAN_CTX_RAW=1` and `LEAN_CTX_DISABLED=1` are not guaranteed under daemon or configuration drift and do not establish correctness.
 - Keep MCP registration, permission inheritance, path jail, and memory/knowledge persistence unchanged; do not infer authoritative success from lean-ctx output alone.
@@ -244,8 +244,9 @@ Use normal `ctx_read` and `ctx_shell` calls for non-authoritative exploration;
 the old requirement to use narrow windows or raw hatches for every whole-file
 read no longer applies. The baked `compression_level = "lite"` and repository
 `disable-routing` decision remain separate conservative policies. Do not infer
-triage state from the compression level or re-enable routing without a new
-isolated passing G0-G4 evaluation and an explicit repository guidance decision.
+triage state from the compression level. Automatic routing is retired
+permanently (2026-12): do not re-enable it and do not revive the G0-G4 routing
+evaluation (see `docs/knowledge/maintenance/lean-ctx-auto-routing-retired.md`).
 
 If `doctor` reports triage active, or output contains an omission marker, use a
 documented lossless mode or one-shot hatch (`raw=true`, `LEAN_CTX_RAW=1`,
