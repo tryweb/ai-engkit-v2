@@ -276,23 +276,24 @@ describe("blocker: db size and free space fallbacks", () => {
     expect(call).toBe(1);
   });
 
-  test("defaultGetFreeSpace fallback uses resolveDataVolume, never project naming", async () => {
+  test("defaultGetFreeSpace fallback uses resolveDataVolume and portable BusyBox df", async () => {
     const captured: string[] = [];
     const fakeExec = async () => ({ stdout: "", stderr: "", exitCode: 1 });
     const fakeResolve = async () => "myproject_opencode-data";
     const fakeDocker = async (subcommand: string) => {
       captured.push(subcommand);
-      return { stdout: "Avail\n 8888888", stderr: "", exitCode: 0 };
+      return { stdout: "8888320\n", stderr: "", exitCode: 0 };
     };
     const free = await defaultGetFreeSpace("/home/devuser/.local/share/opencode", {
       execInAiDevFn: fakeExec as never,
       dockerCommandFn: fakeDocker as never,
       resolveDataVolumeFn: fakeResolve as never,
     });
-    expect(free).toBe(8888888);
+    expect(free).toBe(8888320);
     expect(captured.length).toBe(1);
     expect(captured[0]).toContain("myproject_opencode-data:/d:ro");
-    expect(captured[0]).toContain("df -B1");
+    expect(captured[0]).toContain("df -Pk /d");
+    expect(captured[0]).not.toContain("--output");
     // Must not contain project-derived naming via getComposeProject; ensure it uses the resolved volume directly
     // The old bug would have constructed `${project}_opencode-data` via getComposeProject; our fake resolve returns a known value
     // and the command should contain that known value, not a different derived one

@@ -221,7 +221,12 @@ export async function defaultGetFreeSpace(
   }
   try {
     const volume = await resolveFn();
-    const dfRes = await dockerFn(`run --rm -v ${volume}:/d:ro alpine df -B1 --output=avail /d`, 30_000);
+    // BusyBox df (Alpine) does not support GNU --output; -Pk is portable and
+    // prints available 1K blocks. The guard must work after ai-dev is stopped.
+    const dfRes = await dockerFn(
+      `run --rm -v ${volume}:/d:ro alpine sh -c 'df -Pk /d | awk "NR==2 {print \\$4 * 1024}"'`,
+      30_000,
+    );
     if (dfRes.exitCode === 0) {
       const lines = dfRes.stdout.trim().split("\n").filter(Boolean);
       const n = parseInt(lines[lines.length - 1] ?? "", 10);
