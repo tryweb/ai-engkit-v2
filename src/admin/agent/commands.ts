@@ -69,9 +69,11 @@ import {
   type ApplyResult,
   type FallbackModelEntry,
 } from "../lib/agent-models";
+import { managedRegistryFindTS } from "../lib/agent-model-types";
 import { validateAgentChain } from "../lib/agent-model-config";
 import { collectStatus } from "../lib/status";
 import { restartAiDev as restartRealAiDev } from "../lib/restart-ai-dev";
+import { acquireLifecycleLock } from "../lib/lifecycle-lock";
 import {
   createGitLabTokenRotationService,
   type GitLabRotationResult,
@@ -570,13 +572,13 @@ async function readProjectOverviews(): Promise<ProjectReadResult> {
 
 /**
  * Probe whether every live OpenChamber session on the ai-dev opencode server
- * is idle. Returns true (all idle, including when no managed server exists
- * yet), false (at least one session is busy), or null (the opencode server
- * API is unreachable).
+ * is idle. Returns true when the server reports no active sessions, false
+ * when it reports a busy session, or null when the server is unavailable.
  *
  * Tries the v2 API first (opencode 2.x, web runtime): GET /api/session/active
  * returns {"data":{<id>:{"type":"running"},...}} listing only executing
- * sessions, so an empty data object means nothing is running. Falls back to
+ * sessions known to that server. An empty map does not rule out orphaned
+ * sessions or activity owned by another server. Falls back to
  * the v1 /session/status busy/retry map (same source the v1 server's own
  * message-queue consumer uses). Verified against the running container: on
  * opencode 2.x the bare /session/status path returns the web UI fallback
@@ -592,14 +594,13 @@ async function readProjectOverviews(): Promise<ProjectReadResult> {
  * any response that is not the expected shape.
  */
 export const OPENCODE_SESSION_PROBE_SCRIPT = `
-CANDIDATES="$(cat "$HOME/.config/openchamber/managed-opencode/"*.json 2>/dev/null | grep -o '"port"[[:space:]]*:[[:space:]]*[0-9]*' | tail -1 | grep -o '[0-9]*$')"
+CANDIDATES="$(for file in ${managedRegistryFindTS('"$HOME/.config/openchamber/managed-opencode"')}; do jq -r '.port // empty' "$file" 2>/dev/null; done)"
 CANDIDATES="$CANDIDATES $(pgrep -af 'opencode serve' 2>/dev/null | grep -o -e '--port[[:space:]][0-9]*' | tail -1 | awk '{print $2}')"
 if [ -z "$(printf '%s' "$CANDIDATES" | tr -d '[:space:]')" ]; then
-  exit 0
+  # Without a reachable server there is no authoritative idle signal. Active
+  # maps cover executing sessions only, not orphaned or resumed sessions.
+  exit 2
 fi
-# No managed server and no serve process: same pid namespace and HOME were
-# searched, so no session can be running. (A server started later is covered
-# by waitForIdleSessions re-probing every interval.)
 # Authenticated requests when the managed server requires a password
 # (OPENCODE_SERVER_PASSWORD is set in ai-dev); plain requests otherwise.
 # A wrong or stale password fails closed via curl -f below.
@@ -626,10 +627,10 @@ for PORT in $CANDIDATES; do
     *" $PORT "*) continue ;;
   esac
   TRIED="$TRIED $PORT"
-  # v2 API first: only executing sessions are listed, so an empty data object
-  # means idle. An HTTP failure (e.g. 404 on v1 servers, or a stale registry
-  # port) falls through to the v1 branch on the same port; a 200 response
-  # with the wrong shape fails closed.
+  # v2 API first: an empty data object means this server reports no work; it
+  # cannot prove that orphaned sessions are idle. An HTTP failure (e.g. 404 on
+  # v1 servers or a stale registry port) falls through to the v1 branch on the
+  # same port; a 200 response with the wrong shape fails closed.
   if V2ACTIVE=$(api_get "/api/session/active"); then
     BUSYCOUNT=$(printf '%s' "$V2ACTIVE" | jq -r 'if (.data | type) == "object" then (.data | length) else empty end' 2>/dev/null)
     [ -n "$BUSYCOUNT" ] || exit 2
@@ -2052,10 +2053,12 @@ export function createRealCommandDeps(
       return "error" in result ? { success: false, message: result.error } : { success: true };
     },
     restartContainer: async (service) => {
+      let release: (() => void) | undefined;
       try {
         if (service !== "ai-dev" && service !== "ai-admin") {
           return { success: false, message: `Unknown service: ${service}` };
         }
+        if (service === "ai-dev") release = acquireLifecycleLock("agent restart");
         // Mirror restartAiDev: when the compose file is present, recreate the
         // service from compose so a newly pulled image is applied. A plain
         // `docker restart` keeps the container on its old image.
@@ -2132,6 +2135,8 @@ export function createRealCommandDeps(
           : { success: false, message: result.stderr || result.stdout || `Failed to restart ${service}` };
       } catch (error: unknown) {
         return { success: false, message: error instanceof Error ? error.message : String(error) };
+      } finally {
+        release?.();
       }
     },
     upsertEnvVar: upsertRealEnvVar,

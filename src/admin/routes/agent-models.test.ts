@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createAgentModelsRoutes } from "./agent-models";
 import { nativeFixture } from "./agent-models-test-support";
+import { acquireLifecycleLock, _resetLifecycleLock } from "../lib/lifecycle-lock";
 
 function request(ctx: ReturnType<typeof nativeFixture>, path: string, body: unknown, method = "PUT") {
   return createAgentModelsRoutes(ctx.deps).request(`http://localhost${path}`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -8,6 +9,37 @@ function request(ctx: ReturnType<typeof nativeFixture>, path: string, body: unkn
 const entries = [{ model: "opencode/big-pickle" }];
 
 describe("native V2 agent model writes", () => {
+  test("batch apply reports lifecycle lock conflicts as 409", async () => {
+    _resetLifecycleLock();
+    const release = acquireLifecycleLock("db-maintenance-test");
+    try {
+      const ctx = nativeFixture({ routing: { version: 1, chains: {} } });
+      const res = await request(ctx, "/api/agent-models", {
+        changes: [{ agent: "general", entries }],
+      });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: "Lifecycle operation already in progress (db-maintenance-test)" });
+      expect(ctx.restarts).toBe(0);
+    } finally {
+      release();
+      _resetLifecycleLock();
+    }
+  });
+
+  test("single-agent apply reports lifecycle lock conflicts as 409", async () => {
+    _resetLifecycleLock();
+    const release = acquireLifecycleLock("db-maintenance-test");
+    try {
+      const ctx = nativeFixture({ routing: { version: 1, chains: {} } });
+      const res = await request(ctx, "/api/agent-models/general", { entries });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: "Lifecycle operation already in progress (db-maintenance-test)" });
+    } finally {
+      release();
+      _resetLifecycleLock();
+    }
+  });
+
   test("writes a native chain and reports configured", async () => {
     const ctx = nativeFixture({ routing: { version: 1, chains: {} } });
     const res = await request(ctx, "/api/agent-models/librarian", { entries });

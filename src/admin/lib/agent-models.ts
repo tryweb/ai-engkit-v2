@@ -28,6 +28,7 @@ import { readEnvFile } from "./env";
 import { restartManagedOpenCode } from "./restart-ai-dev";
 import { parseModelReference } from "./model-probe";
 import { summarizeLedger, ledgerPath } from "./spend-ledger";
+import { acquireLifecycleLock } from "./lifecycle-lock";
 
 export {
   buildRoutingWriteCommand,
@@ -277,6 +278,7 @@ export function createAgentModelsLib(deps: AgentModelsDeps = REAL_DEPS) {
     writePhase: (c: readonly AgentModelChange[]) => Promise<{ readonly ok: boolean; readonly written: readonly string[]; readonly failed: Record<string, string>; readonly snapshot: string | null; readonly changes: readonly AgentModelChange[] }>,
     finishPhase: (job: ApplyJob, snapshot: string | null, changes: readonly AgentModelChange[]) => Promise<void>,
   ): Promise<{ readonly jobId: string; readonly written: readonly string[]; readonly failed: Record<string, string> }> {
+    const releaseLifecycleLock = acquireLifecycleLock("agent-models-async-apply");
     const jobId = crypto.randomUUID();
     const job: ApplyJob = {
       id: jobId,
@@ -292,10 +294,20 @@ export function createAgentModelsLib(deps: AgentModelsDeps = REAL_DEPS) {
       const oldest = [...applyJobs.keys()][0];
       if (oldest !== undefined && oldest !== jobId) applyJobs.delete(oldest);
     }
-    const started = await writePhase(changes);
+    let started: Awaited<ReturnType<typeof writePhase>>;
+    try {
+      started = await writePhase(changes);
+    } catch (error: unknown) {
+      job.status = "failed";
+      job.error = error instanceof Error ? error.message : String(error);
+      job.done = { results: {}, finishedAt: Date.now() };
+      releaseLifecycleLock();
+      throw error;
+    }
     const snapshot = started.snapshot;
     const frozenChanges = started.changes;
     if (!started.ok) {
+      releaseLifecycleLock();
       job.status = "failed";
       job.error = "write phase failed before restart";
       job.done = { results: {}, finishedAt: Date.now() };
@@ -311,6 +323,8 @@ export function createAgentModelsLib(deps: AgentModelsDeps = REAL_DEPS) {
         job.status = "failed";
         job.error = err instanceof Error ? err.message : String(err);
         job.done = { results: {}, finishedAt: Date.now() };
+      } finally {
+        releaseLifecycleLock();
       }
     })();
     return { jobId, written: [...started.written], failed: started.failed };
@@ -320,7 +334,9 @@ export function createAgentModelsLib(deps: AgentModelsDeps = REAL_DEPS) {
   }
 
   async function applyAndVerifyBatch(changes: readonly AgentModelChange[], verification: VerificationMode = "readiness", source: AgentModelChangeSource = "admin-apply"): Promise<ReadonlyMap<string, ApplyResult>> {
-    const backendTimeoutMs = verification === "inference" ? 300_000 : 180_000;
+    const releaseLifecycleLock = acquireLifecycleLock("agent-models-sync-apply");
+    const backendTimeoutMs = deps.applyTimeoutMs
+      ?? (verification === "inference" ? 300_000 : 180_000);
     const timeoutError: ApplyResult = { ok: false, status: "unverified", error: verification === "inference" ? "Apply timed out after 300 seconds; the configuration was written but verification did not complete. Check provider quota and try again." : "Apply timed out after 180 seconds; the configuration was written but readiness verification did not complete. Try again or check managed OpenCode health." };
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     let timedOut = false;
@@ -443,17 +459,27 @@ export function createAgentModelsLib(deps: AgentModelsDeps = REAL_DEPS) {
         return results;
     };
 
+    let workPromise: Promise<ReadonlyMap<string, ApplyResult>> | undefined;
     try {
-      const result = await Promise.race([work(), timeoutPromise]);
+      workPromise = work();
+      const result = await Promise.race([workPromise, timeoutPromise]);
       if (timeoutId) clearTimeout(timeoutId);
+      // Timeout is a caller-facing deadline, not cancellation; keep the lock
+      // until the outstanding write/restart/rollback work has actually ended.
+      if (timedOut) void workPromise.then(releaseLifecycleLock, releaseLifecycleLock);
+      else releaseLifecycleLock();
       return result;
     } catch (error: unknown) {
       if (timeoutId) clearTimeout(timeoutId);
       if (timedOut) {
+        // The work promise can still be running after Promise.race rejects.
+        // Its completion owns release in this path.
+        if (workPromise) void workPromise.then(releaseLifecycleLock, releaseLifecycleLock);
         const results = new Map<string, ApplyResult>();
         for (const change of changes) results.set(change.agent, timeoutError);
         return results;
       }
+      releaseLifecycleLock();
       throw error;
     }
   }

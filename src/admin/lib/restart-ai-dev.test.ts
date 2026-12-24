@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { _resetLifecycleLock, acquireLifecycleLock } from "./lifecycle-lock";
 import type { ExecResult } from "./docker";
 import { resolveEnvPath } from "./env";
 import {
@@ -9,6 +10,7 @@ import {
 } from "./restart-ai-dev";
 
 const OK: ExecResult = { stdout: "", stderr: "", exitCode: 0 };
+afterEach(_resetLifecycleLock);
 
 function createDeps(composeFileExists: boolean): {
   readonly deps: AiDevRestartDeps;
@@ -58,6 +60,20 @@ describe("restartAiDev", () => {
       command: "restart ai-dev-ref",
       timeoutMs: 30_000,
     }]);
+  });
+
+  test("fails fast without running Docker when another lifecycle operation owns the lock", async () => {
+    const fixture = createDeps(false);
+    const release = acquireLifecycleLock("test operation");
+    try {
+      expect(await restartAiDev(fixture.deps)).toEqual({
+        ok: false,
+        error: "Lifecycle operation already in progress (test operation)",
+      });
+      expect(fixture.commands).toEqual([]);
+    } finally {
+      release();
+    }
   });
 });
 

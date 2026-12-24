@@ -1,6 +1,7 @@
 import { readFileSync } from "fs";
 import { Hono } from "hono";
 import { runUpgrade, getState, getStatus, subscribe, getEventLog } from "../lib/upgrade";
+import { LifecycleLockBusyError } from "../lib/lifecycle-lock";
 import { readEnvFile, writeEnvFile, deleteEnvVar } from "../lib/env";
 import { discoverGhcrVersions, isFormalReleaseTag, parseFormalVersion, type GhcrDiscoveryResult } from "../lib/ghcr-versions";
 import { UpgradePage } from "../views/upgrade";
@@ -230,22 +231,27 @@ export function createUpgradeRoutes(options: Partial<UpgradeRoutesDeps> = {}): H
 
     upgradeStartInFlight = true;
     try {
-      if (targetType === "official") {
-        deps.deleteEnvVar("AI_ENGKIT_VERSION");
-      } else {
-        const env = deps.readEnvFile();
-        env["AI_ENGKIT_VERSION"] = target;
-        deps.writeEnvFile(env);
-      }
+      const upgradeRun = deps.runUpgrade({
+        beforeTransaction: () => {
+          if (targetType === "official") {
+            deps.deleteEnvVar("AI_ENGKIT_VERSION");
+          } else {
+            const env = deps.readEnvFile();
+            env["AI_ENGKIT_VERSION"] = target;
+            deps.writeEnvFile(env);
+          }
+        },
+      });
+      void upgradeRun.catch(() => {}).finally(() => {
+        upgradeStartInFlight = false;
+      });
     } catch (err) {
       upgradeStartInFlight = false;
       const message = err instanceof Error ? err.message : String(err);
-      return c.json({ error: `Failed to persist upgrade version: ${message}` }, 500);
+      const status = err instanceof LifecycleLockBusyError ? 409 : 500;
+      const error = status === 409 ? message : `Failed to persist upgrade version: ${message}`;
+      return c.json({ error, status: deps.getStatus() }, status);
     }
-
-    void deps.runUpgrade().catch(() => {}).finally(() => {
-      upgradeStartInFlight = false;
-    });
 
     return c.json({ status: "started", log_url: "/api/upgrade/log", version: target });
   });

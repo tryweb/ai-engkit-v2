@@ -14,6 +14,7 @@ import {
   type EffectiveCompose,
 } from "./compose-overlay";
 import { MANAGED_OPENCODE_DIR, managedRegistryLatestTS } from "./agent-model-types";
+import { acquireLifecycleLock } from "./lifecycle-lock";
 
 const COMPOSE_FILE = "/opt/ai-engkit/compose.yml";
 
@@ -58,7 +59,9 @@ const REAL_MANAGED_DEPS: ManagedRestartDeps = {
 export async function restartAiDev(
   deps: AiDevRestartDeps = REAL_DEPS,
 ): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
+  let release: (() => void) | undefined;
   try {
+    release = acquireLifecycleLock("ai-dev restart");
     // A configured overlay must never silently fall back to a plain container
     // restart, so resolve its state (which fails closed when invalid) before
     // deciding whether the compose path applies. No overlay and no compose file
@@ -89,6 +92,8 @@ export async function restartAiDev(
     return { ok: false, error: result.stderr || result.stdout || "Failed to restart ai-dev container" };
   } catch (error: unknown) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  } finally {
+    release?.();
   }
 }
 

@@ -71,6 +71,8 @@ export interface AgentModelsDeps {
   readonly readEnv: () => Record<string, string>;
   /** Local lock directory; defaults to the current user's reconciliation lock. */
   readonly reconcileLockPath?: string;
+  /** Test seam for the caller deadline; production uses the verification-mode default. */
+  readonly applyTimeoutMs?: number;
 }
 
 export const MANAGED_OPENCODE_DIR = "$HOME/.config/openchamber/managed-opencode";

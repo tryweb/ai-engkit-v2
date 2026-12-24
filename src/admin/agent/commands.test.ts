@@ -1552,6 +1552,11 @@ describe("session idle probe script", () => {
     expect(v2Index).toBeLessThan(v1Index);
   });
 
+  test("discovers both nested and legacy managed-server registry entries", () => {
+    expect(OPENCODE_SESSION_PROBE_SCRIPT).toContain('find "$HOME/.config/openchamber/managed-opencode" -maxdepth 2');
+    expect(OPENCODE_SESSION_PROBE_SCRIPT).toContain("for file in $(find");
+  });
+
   test("fails closed unless the v2 response has an object data map", async () => {
     expect(OPENCODE_SESSION_PROBE_SCRIPT).toContain('(.data | type) == "object"');
     // curl -f trips on HTTP errors (401/404); bad shapes exit 2, never idle.
@@ -1568,8 +1573,10 @@ describe("session idle probe script", () => {
     expect(OPENCODE_SESSION_PROBE_SCRIPT).toContain("exit 0");
     expect(OPENCODE_SESSION_PROBE_SCRIPT).toContain("[ \"$BUSYCOUNT\" = \"0\" ] || exit 1");
     expect(OPENCODE_SESSION_PROBE_SCRIPT).toContain("exit 2");
-    // No candidates at all still means idle.
+    // No candidates is unavailable: absence of a server cannot prove idleness.
     expect(OPENCODE_SESSION_PROBE_SCRIPT).toContain("CANDIDATES");
+    expect(OPENCODE_SESSION_PROBE_SCRIPT).toContain('if [ -z "$(printf \'%s\' "$CANDIDATES" | tr -d \'[:space:]\')" ]; then\n  # Without a reachable server');
+    expect(OPENCODE_SESSION_PROBE_SCRIPT).toContain("  exit 2\nfi");
   });
 });
 

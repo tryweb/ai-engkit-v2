@@ -2,6 +2,7 @@ import { describe, test, expect } from "bun:test";
 import { createDbMaintenanceRoutes } from "./db-maintenance";
 import type { DbMaintenanceDeps } from "../lib/db-maintenance";
 import { nextDailyOccurrence } from "../lib/maintenance-scheduler";
+import { runMaintenance } from "../lib/db-maintenance";
 
 describe("db-maintenance schedule route", () => {
   test("never evaluated → nextEvaluationAt is wall-clock occurrence", async () => {
@@ -162,6 +163,40 @@ describe("db-maintenance schedule route", () => {
 });
 
 describe("db-maintenance run route", () => {
+  test("route returns 409 when a real maintenance run already owns lifecycle lock", async () => {
+    let releaseSize!: () => void;
+    let sizeStarted!: () => void;
+    const started = new Promise<void>((resolve) => { sizeStarted = resolve; });
+    const gate = new Promise<void>((resolve) => { releaseSize = resolve; });
+    let backupCalls = 0;
+    const activeRun = runMaintenance({
+      readRetentionPolicy: () => ({ enabled: true, cutoffDays: 30, dailyRunAt: "03:00" }),
+      getDbFileSize: async () => { sizeStarted(); await gate; return 1024; },
+      getFreeSpace: async () => null,
+    });
+    await started;
+    const app = createDbMaintenanceRoutes({
+      getState: () => "idle",
+      runMaintenance,
+      maintenanceDeps: {
+        readRetentionPolicy: () => ({ enabled: true, cutoffDays: 30, dailyRunAt: "03:00" }),
+        createBackup: async () => { backupCalls++; return { stdout: "", stderr: "", exitCode: 0 }; },
+      },
+    });
+    try {
+      const res = await app.request("http://localhost/api/admin/db-maintenance/run", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ confirm: true }),
+      });
+      expect(res.status).toBe(409);
+      expect(backupCalls).toBe(0);
+    } finally {
+      releaseSize();
+      await activeRun;
+    }
+  });
+
   test("POST /run passes allowDisabledPolicy so manual runs bypass the disabled-policy gate", async () => {
     let captured: DbMaintenanceDeps | undefined;
     const app = createDbMaintenanceRoutes({

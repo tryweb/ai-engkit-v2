@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { collectAgentModelState, chainChangeLine, createAgentModelsLib, type AgentModelStateSource } from "./agent-models";
 import { V2_SUBAGENT_AGENTS, type AgentModelsDeps, type FallbackModelEntry, type RoutingConfig } from "./agent-model-types";
+import { _resetLifecycleLock, acquireLifecycleLock } from "./lifecycle-lock";
 
 function fixture(options: {
   password?: string | null;
@@ -12,6 +13,8 @@ function fixture(options: {
   restartFails?: boolean;
   providerDelayMs?: number;
   providerEmptyCalls?: number;
+  restartWait?: () => Promise<void>;
+  applyTimeoutMs?: number;
 } = {}) {
   const calls: string[] = [];
   let restarts = 0;
@@ -43,9 +46,11 @@ function fixture(options: {
     },
     restart: async () => {
       restarts++;
+      await options.restartWait?.();
       return options.restartFails ? { ok: false, error: "restart failed" } : { ok: true };
     },
     readEnv: () => options.password === null ? {} : { OPENCODE_SERVER_PASSWORD: options.password ?? "testpass" },
+    applyTimeoutMs: options.applyTimeoutMs,
   };
   return { lib: createAgentModelsLib(deps), calls, get restarts() { return restarts; } };
 }
@@ -87,6 +92,60 @@ describe("native V2 model configuration", () => {
 });
 
 describe("V2 apply and verification", () => {
+  test("async apply holds lifecycle lock through restart and verification", async () => {
+    _resetLifecycleLock();
+    const ctx = fixture({ providerDelayMs: 30 });
+    const started = await ctx.lib.applyBatchStart(
+      [{ agent: "librarian", entries: [{ model: "openai/primary" }] }],
+      "readiness",
+      async () => ({ ok: true, written: ["librarian"], failed: {}, snapshot: "snapshot", changes: [{ agent: "librarian", entries: [{ model: "openai/primary" }] }] }),
+      async () => { await Bun.sleep(50); },
+    );
+    expect(() => _assertLockBusy()).toThrow();
+    while (ctx.lib.getApplyJob(started.jobId)?.status === "running") await Bun.sleep(5);
+    expect(() => _assertLockBusy()).not.toThrow();
+    _resetLifecycleLock();
+  });
+
+  test("failed async write releases lifecycle lock", async () => {
+    _resetLifecycleLock();
+    const ctx = fixture();
+    await ctx.lib.applyBatchStart([{ agent: "librarian", entries: [] }], "readiness",
+      async () => ({ ok: false, written: [], failed: { librarian: "failed" }, snapshot: null, changes: [] }),
+      async () => {});
+    expect(() => _assertLockBusy()).not.toThrow();
+  });
+
+  test("sync timeout keeps lock until the underlying restart work settles", async () => {
+    _resetLifecycleLock();
+    let finishRestart!: () => void;
+    let restartStarted!: () => void;
+    const started = new Promise<void>((resolve) => { restartStarted = resolve; });
+    const ctx = fixture({
+      applyTimeoutMs: 10,
+      restartWait: () => new Promise<void>((resolve) => { finishRestart = resolve; restartStarted(); }),
+    });
+    const apply = ctx.lib.applyAndVerifyBatch(
+      [{ agent: "librarian", entries: [{ model: "openai/primary" }] }],
+      "readiness",
+    );
+    await started;
+    const timedOut = await apply;
+    expect(timedOut.get("librarian")?.status).toBe("unverified");
+    expect(() => _assertLockBusy()).toThrow();
+    finishRestart();
+    for (let i = 0; i < 20; i++) {
+      try {
+        _assertLockBusy();
+        break;
+      } catch {
+        await Bun.sleep(1);
+      }
+    }
+    expect(() => _assertLockBusy()).not.toThrow();
+    _resetLifecycleLock();
+  });
+
   const entries = [{ model: "openai/primary" }];
 
   test("readiness reports configured, not inference-verified, despite a different assigned model", async () => {
@@ -196,6 +255,11 @@ describe("V2 apply and verification", () => {
     }
   });
 });
+
+function _assertLockBusy(): void {
+  // A second operation must fail fast while the first owns the shared lock.
+  acquireLifecycleLock("test-probe")();
+}
 
 describe("chain-change audit lines", () => {
   test("carries agent, old, new, source, and effect with a stable prefix", () => {

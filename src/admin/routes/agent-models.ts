@@ -14,6 +14,7 @@ import { listUnhealthyModels, parseModelReference, probeModel } from "../lib/mod
 import { AgentModelsPage } from "../views/agent-models";
 import { validateAgentChain } from "../lib/agent-model-config";
 import { readAgentModelPolicy, writeAgentModelPolicy } from "../lib/agent-model-policy";
+import { LifecycleLockBusyError } from "../lib/lifecycle-lock";
 
 function normalizeChainEntries(raw: Record<string, unknown>): Array<{ model: string; variant?: string }> | null {
   const chain = (raw.chain ?? raw.entries) as unknown;
@@ -233,7 +234,9 @@ export function createAgentModelsRoutes(deps: AgentModelsDeps): Hono {
     // HTML timeout page instead of JSON. Now PUT returns 202 immediately
     // and the UI polls GET /api/agent-models/apply/:jobId.
     const batchChanges = parsed.changes.map((change) => ({ agent: change.agent.trim(), entries: change.entries }));
-    const started = await lib.applyBatchStart(
+    let started: Awaited<ReturnType<typeof lib.applyBatchStart>>;
+    try {
+      started = await lib.applyBatchStart(
       batchChanges,
       parsed.verification,
       // writePhase: snapshot + write all chains (no restart yet)
@@ -302,6 +305,12 @@ export function createAgentModelsRoutes(deps: AgentModelsDeps): Hono {
         step(`job ${job.status}`);
       },
     );
+    } catch (error: unknown) {
+      if (error instanceof LifecycleLockBusyError) {
+        return c.json({ error: error.message }, 409);
+      }
+      throw error;
+    }
     return c.json({ jobId: started.jobId, written: started.written, failed: started.failed }, 202);
   });
 
@@ -373,8 +382,15 @@ export function createAgentModelsRoutes(deps: AgentModelsDeps): Hono {
       return c.json({ error: "model is not available in the current environment catalog" }, 400);
     }
 
-    const result = await reconciler.applyAgent(agent, entries, verification);
-    return c.json(result);
+    try {
+      const result = await reconciler.applyAgent(agent, entries, verification);
+      return c.json(result);
+    } catch (error: unknown) {
+      if (error instanceof LifecycleLockBusyError) {
+        return c.json({ error: error.message }, 409);
+      }
+      throw error;
+    }
   });
 
   agentModels.post("/api/agent-models/verify", async (c) => {

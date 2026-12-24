@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createRealCommandDeps } from "./commands";
 import { resolveEnvPath } from "../lib/env";
 import type { EffectiveCompose } from "../lib/compose-overlay";
+import { acquireLifecycleLock } from "../lib/lifecycle-lock";
 
 // Focused tests for the REAL restartContainer implementation inside
 // createRealCommandDeps (the dispatch-level tests in commands.test.ts mock
@@ -148,6 +149,20 @@ describe("real restartContainer", () => {
     expect(result.success).toBe(true);
     expect(dockerCalls.map((c) => c.cmd)).toEqual([aiDevComposeCmd()]);
     expect(runCommandCalls).toHaveLength(0);
+  });
+
+  test("ai-dev restart refuses to interrupt a lifecycle operation", async () => {
+    dockerCalls.length = 0;
+    const release = acquireLifecycleLock("db-maintenance");
+    try {
+      const deps = createRealCommandDeps(() => true, restartDeps);
+      const result = await deps.restartContainer("ai-dev");
+      expect(result.success).toBe(false);
+      expect(result.message).toContain("db-maintenance");
+      expect(dockerCalls).toHaveLength(0);
+    } finally {
+      release();
+    }
   });
 
   test("unknown service is rejected", async () => {

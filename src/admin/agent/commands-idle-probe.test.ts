@@ -1,0 +1,108 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { OPENCODE_SESSION_PROBE_SCRIPT } from "./commands";
+
+const sandboxes: string[] = [];
+afterEach(() => {
+  for (const dir of sandboxes.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+type ProbeOptions = {
+  registry?: Record<string, number>;
+  active?: string;
+  activeFails?: boolean;
+  status?: string;
+  pgrep?: string;
+  statusFails?: boolean;
+};
+
+function runProbe(options: ProbeOptions = {}): number {
+  const root = mkdtempSync(join(tmpdir(), "idle-probe-"));
+  sandboxes.push(root);
+  const home = join(root, "home");
+  const bin = join(root, "bin");
+  const registry = join(home, ".config/openchamber/managed-opencode");
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(registry, { recursive: true });
+  for (const [name, port] of Object.entries(options.registry ?? {})) {
+    const file = join(registry, name);
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, JSON.stringify({ port }));
+  }
+  const scripts: Record<string, string> = {
+    find: `#!/bin/sh
+/usr/bin/find "$HOME/.config/openchamber/managed-opencode" -maxdepth 2 -type f -name '*.json' -print
+`,
+    python3: `#!/bin/sh\nexec /usr/bin/python3 "$@"\n`,
+    pgrep: `#!/bin/sh\n${options.pgrep ? `printf '%s\\n' '${options.pgrep}'` : "exit 1"}\n`,
+    jq: `#!/bin/sh
+expr="$1"; shift
+if [ "$expr" = "-r" ]; then expr="$1"; shift; fi
+if [ "$#" -gt 0 ]; then input=$(/bin/cat "$1"); else input=$(/bin/cat); fi
+case "$expr" in
+  '.port // empty') printf '%s' "$input" | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin).get("port", ""))' ;;
+  'if (.data | type) == "object" then (.data | length) else empty end') [ -n "$input" ] || exit 1; printf '%s' "$input" | /usr/bin/python3 -c 'import json,sys; x=json.load(sys.stdin).get("data"); print(len(x)) if isinstance(x,dict) else sys.exit(1)' ;;
+  'if (type == "object" and ._tag == null) then ([to_entries[] | .value | select(.type == "busy" or .type == "retry")] | length) else empty end') printf '%s' "$input" | /usr/bin/python3 -c 'import json,sys; x=json.load(sys.stdin); print(sum(1 for v in x.values() if isinstance(v,dict) and v.get("type") in ("busy","retry"))) if isinstance(x,dict) and x.get("_tag") is None else sys.exit(1)' ;;
+  *) exit 1 ;;
+esac
+`,
+    curl: `#!/bin/sh
+case "$*" in
+  *api/session/active*)
+    case "$*" in *-fsS*) ;; *) exit 2 ;; esac
+    ${options.activeFails ? "exit 22" : `printf '%s\\n' '${options.active ?? '{"data":{}}'}'`}
+    ;;
+  *session/status*)
+    case "$*" in *-fsS*) ;; *) exit 2 ;; esac
+    ${options.statusFails ? "exit 22" : `printf '%s\\n' '${options.status ?? '{}'}'`}
+    ;;
+  *) exit 22 ;;
+esac
+`,
+    grep: `#!/bin/sh\n/usr/bin/grep "$@"\n`,
+    tail: `#!/bin/sh\n/usr/bin/tail "$@"\n`,
+    awk: `#!/bin/sh\n/usr/bin/awk "$@"\n`,
+    tr: `#!/bin/sh\n/usr/bin/tr "$@"\n`,
+    sort: `#!/bin/sh\n/usr/bin/sort "$@"\n`,
+    cut: `#!/bin/sh\n/usr/bin/cut "$@"\n`,
+    base64: `#!/bin/sh\n/usr/bin/base64 "$@"\n`,
+  };
+  for (const [name, body] of Object.entries(scripts)) {
+    const path = join(bin, name);
+    writeFileSync(path, body, { mode: 0o755 });
+  }
+  const script = join(root, "probe.sh");
+  writeFileSync(script, OPENCODE_SESSION_PROBE_SCRIPT);
+  const result = spawnSync("/bin/sh", [script], {
+    env: { ...process.env, PATH: bin, HOME: home, OPENCODE_SERVER_PASSWORD: "" },
+    encoding: "utf8",
+  });
+  if (result.error) throw result.error;
+  return result.status ?? 2;
+}
+
+describe("OpenCode session idle probe shell behavior", () => {
+  test("returns 2 when no server candidate is available", () => {
+    expect(runProbe()).toBe(2);
+  });
+
+  test("returns 1 for a non-empty active-session map", () => {
+    expect(runProbe({ registry: { "server.json": 4100 }, active: '{"data":{"s1":{}}}' })).toBe(1);
+  });
+
+  test("returns 0 for an empty active-session map", () => {
+    expect(runProbe({ registry: { "server.json": 4100 } })).toBe(0);
+  });
+
+  test("returns 2 for HTTP and response-shape failures", () => {
+    expect(runProbe({ registry: { "server.json": 4100 }, activeFails: true, statusFails: true })).toBe(2);
+    expect(runProbe({ registry: { "server.json": 4100 }, active: '{"unexpected":[]}' })).toBe(2);
+  });
+
+  test("finds a usable server in a nested registry directory", () => {
+    expect(runProbe({ registry: { "nested/server.json": 4100 } })).toBe(0);
+  });
+});

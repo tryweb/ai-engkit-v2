@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { createUpgradeRoutes, type UpgradeRoutesDeps } from "./upgrade";
 import type { GhcrDiscoveryResult } from "../lib/ghcr-versions";
+import { _resetLifecycleLock, acquireLifecycleLock } from "../lib/lifecycle-lock";
+import { runUpgrade } from "../lib/upgrade";
 
 function fixture(overrides: Partial<UpgradeRoutesDeps> = {}) {
   const state = {
@@ -18,7 +20,11 @@ function fixture(overrides: Partial<UpgradeRoutesDeps> = {}) {
     getStatus: () => ({ state: state.running ? "running" : "idle", events: [], current_step: "", progress_pct: 0, overlay: { configured: false, active: false, reference: null, error: null } }),
     getEventLog: () => [],
     subscribe: () => () => {},
-    runUpgrade: async () => { state.runs++; return true; },
+    runUpgrade: async (upgradeDeps) => {
+      upgradeDeps.beforeTransaction?.();
+      state.runs++;
+      return true;
+    },
     readEnvFile: () => ({ ...state.env }),
     writeEnvFile: (vars) => { state.writes.push({ ...vars }); state.env = { ...vars }; },
     deleteEnvVar: (key) => { state.deletes.push(key); delete state.env[key]; },
@@ -88,7 +94,8 @@ describe("V2 upgrade validation and persistence", () => {
   });
 
   test.each(["specified", undefined])("target type %j persists the pin before upgrading", async (target_type) => {
-    const { post, state } = fixture({ runUpgrade: async () => {
+    const { post, state } = fixture({ runUpgrade: async (upgradeDeps) => {
+      upgradeDeps.beforeTransaction?.();
       expect(state.env.AI_ENGKIT_VERSION).toBe("v2.0.26");
       state.runs++;
       return true;
@@ -141,6 +148,26 @@ describe("V2 upgrade validation and persistence", () => {
     state.running = true;
     expect((await post({ version: "v2.0.26" })).status).toBe(409);
     expect(state.writes).toHaveLength(0);
+  });
+
+  test("does not persist a target when another lifecycle operation owns the lock", async () => {
+    const { post, state } = fixture({
+      runUpgrade: (upgradeDeps) => runUpgrade({
+        ...upgradeDeps,
+        ensureComposeFile: async () => {},
+      }),
+    });
+    const release = acquireLifecycleLock("maintenance");
+    try {
+      const response = await post({ version: "v2.0.26" });
+      expect(response.status).toBe(409);
+      expect(state.writes).toHaveLength(0);
+      expect(state.deletes).toHaveLength(0);
+      expect(state.runs).toBe(0);
+    } finally {
+      release();
+      _resetLifecycleLock();
+    }
   });
 
   test("serializes concurrent starts before changing the pin", async () => {

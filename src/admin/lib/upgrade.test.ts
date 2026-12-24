@@ -18,6 +18,7 @@ import {
   type UpgradeDeps,
 } from "./upgrade";
 import type { ExecResult } from "./docker";
+import { _resetLifecycleLock, acquireLifecycleLock, LifecycleLockBusyError } from "./lifecycle-lock";
 
 // These describes cover the V1 line contract (compose.yml, :latest image).
 // The dev stack exports OMO_ENABLED=0, so pin the marker instead of
@@ -46,6 +47,22 @@ describe("resolveBackupRetention", () => {
     expect(resolveBackupRetention({ BACKUP_RETENTION: "-1" })).toBe(5);
     expect(resolveBackupRetention({ BACKUP_RETENTION: "abc" })).toBe(5);
     expect(resolveBackupRetention({ BACKUP_RETENTION: "3.5" })).toBe(5);
+  });
+});
+
+describe("runUpgrade lifecycle lock", () => {
+  test("refuses before preflight or upgrade side effects when another operation owns the lock", async () => {
+    let preflightCalls = 0;
+    const release = acquireLifecycleLock("test operation");
+    try {
+      expect(() => runUpgrade({
+        ensureComposeFile: async () => { preflightCalls += 1; },
+      })).toThrow(LifecycleLockBusyError);
+      expect(preflightCalls).toBe(0);
+    } finally {
+      release();
+      _resetLifecycleLock();
+    }
   });
 });
 

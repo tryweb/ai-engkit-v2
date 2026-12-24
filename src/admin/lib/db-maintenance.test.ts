@@ -16,6 +16,7 @@ import {
   type MaintenanceEvent,
 } from "./db-maintenance";
 import type { ExecResult } from "./docker";
+import { _resetLifecycleLock, acquireLifecycleLock } from "./lifecycle-lock";
 
 function okExec(stdout = "ok"): ExecResult {
   return { stdout, stderr: "", exitCode: 0 };
@@ -240,11 +241,13 @@ function baseDeps(overrides: Partial<DbMaintenanceDeps> = {}): DbMaintenanceDeps
     readRetentionPolicy: () => ({ enabled: true, cutoffDays: 30, dailyRunAt: "03:00" }),
     getDbFileSize: async () => 10 * 1024 * 1024, // 10 MB
     getFreeSpace: async () => 100 * 1024 * 1024, // 100 MB free
-    getWalMtime: async () => 1000,
+    getWalMtime: async () => "1000 2026-01-01 00:00:00.000000000 +0000",
     stopAiDev: async () => okExec(),
     startAiDev: async () => okExec(),
     isAiDevRunning: async () => true,
     waitForIdle: async () => "idle",
+    probeForIdle: async () => true,
+    observeDbWriteQuiescence: async () => true,
     sleepMs: async () => {},
     createBackup: async () => okExec(),
     verifyBackup: async () => okExec("ok"),
@@ -261,6 +264,7 @@ let testTempDir: string;
 let originalStatePath: string | undefined;
 
 beforeEach(() => {
+  _resetLifecycleLock();
   testTempDir = mkdtempSync(join(tmpdir(), "db-maint-test-"));
   originalStatePath = process.env.MAINTENANCE_STATE_PATH;
   process.env.MAINTENANCE_STATE_PATH = join(testTempDir, "db-maintenance-state.json");
@@ -268,6 +272,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  _resetLifecycleLock();
   process.env.MAINTENANCE_STATE_PATH = originalStatePath;
   rmSync(testTempDir, { recursive: true, force: true });
   _resetMaintenanceState();
@@ -290,11 +295,23 @@ describe("db-maintenance state machine and concurrent lock", () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(getMaintenanceState()).toBe("running");
 
-    await expect(runMaintenance(deps)).rejects.toThrow("Maintenance already in progress");
+    expect(() => runMaintenance(deps)).toThrow("Lifecycle operation already in progress");
 
     const result = await first;
     expect(result).toBe(true);
     expect(getMaintenanceState()).toBe("done");
+  });
+
+  test("maintenance checks lock before any idle check", async () => {
+    const release = acquireLifecycleLock("agent-models-test");
+    let idleChecks = 0;
+    try {
+      expect(() => runMaintenance(baseDeps({ waitForIdle: async () => { idleChecks++; return "idle"; } })))
+        .toThrow("Lifecycle operation already in progress");
+      expect(idleChecks).toBe(0);
+    } finally {
+      release();
+    }
   });
 
   test("progress events mirror upgrade subscribe/emit pattern", async () => {
@@ -514,14 +531,80 @@ describe("quiesce and restart with health poll", () => {
     const deps = baseDeps({
       getWalMtime: async () => {
         call++;
-        return call === 1 ? 1000 : 2000; // mtime advanced
+        return [
+          "1000 2026-01-01 00:00:00.000000000 +0000",
+          "1000 2026-01-01 00:00:00.100000000 +0000",
+          "1000 2026-01-01 00:00:00.200000000 +0000",
+        ][call - 1] ?? "1000 2026-01-01 00:00:00.200000000 +0000";
       },
       runSql: async () => okExec("ok"),
     });
     const ok = await runMaintenance(deps);
     expect(ok).toBe(false);
     expect(getMaintenanceState()).toBe("failed");
-    expect(getMaintenanceEventLog().some((e) => e.message.includes("WAL not frozen"))).toBe(true);
+    expect(getMaintenanceEventLog().some((e) => e.message.includes("WAL changed after stop"))).toBe(true);
+  });
+
+  test("missing WAL in both post-stop samples is accepted", async () => {
+    let stopped = false;
+    const deps = baseDeps({
+      getWalMtime: async () => null,
+      stopAiDev: async () => { stopped = true; return okExec(); },
+    });
+    expect(await runMaintenance(deps)).toBe(true);
+    expect(stopped).toBe(true);
+  });
+
+  test("normal stop-time WAL removal is accepted when both post-stop samples are absent", async () => {
+    let calls = 0;
+    const deps = baseDeps({
+      getWalMtime: async () => (++calls === 1 ? "1000 2026-01-01 00:00:00.000000000 +0000" : null),
+    });
+    expect(await runMaintenance(deps)).toBe(true);
+    expect(calls).toBe(3);
+  });
+
+  test("WAL becoming present after stop fails closed and attempts restart", async () => {
+    let calls = 0;
+    let restarted = false;
+    let sqlRan = false;
+    const deps = baseDeps({
+      getWalMtime: async () => (++calls === 1 ? "1000 2026-01-01 00:00:00.000000000 +0000" : calls === 2 ? null : "1000 2026-01-01 00:00:01.000000000 +0000"),
+      startAiDev: async () => { restarted = true; return okExec(); },
+      runSqlOnVolume: async () => { sqlRan = true; return okExec(); },
+    });
+    expect(await runMaintenance(deps)).toBe(false);
+    expect(restarted).toBe(true);
+    expect(sqlRan).toBe(false);
+    expect(getMaintenanceEventLog().some((e) => e.message.includes("WAL changed after stop"))).toBe(true);
+  });
+
+  test("unreadable WAL state fails closed and attempts restart", async () => {
+    let calls = 0;
+    let restarted = false;
+    let sqlRan = false;
+    const deps = baseDeps({
+      getWalMtime: async () => {
+        calls++;
+        if (calls === 1) return "1000 2026-01-01 00:00:00.000000000 +0000";
+        throw new Error("volume stat failed");
+      },
+      startAiDev: async () => { restarted = true; return okExec(); },
+      runSqlOnVolume: async () => { sqlRan = true; return okExec(); },
+    });
+    expect(await runMaintenance(deps)).toBe(false);
+    expect(restarted).toBe(true);
+    expect(sqlRan).toBe(false);
+  });
+
+  test("pre-stop WAL probe failure does not restart a container that was never stopped", async () => {
+    let restarted = false;
+    const deps = baseDeps({
+      getWalMtime: async () => { throw new Error("volume resolution failed"); },
+      startAiDev: async () => { restarted = true; return okExec(); },
+    });
+    expect(await runMaintenance(deps)).toBe(false);
+    expect(restarted).toBe(false);
   });
 
   test("busy sessions defer the run without stopping ai-dev", async () => {

@@ -41,6 +41,7 @@ import {
   type ValidateEffectiveOptions,
   type ValidationResult,
 } from "./compose-overlay";
+import { acquireLifecycleLock } from "./lifecycle-lock";
 
 const BACKUP_DIR = "/opt/ai-engkit/backups";
 const COMPOSE_FILE = "/opt/ai-engkit/compose.yml";
@@ -303,6 +304,8 @@ export interface PollHealthDeps {
 }
 
 export interface UpgradeDeps extends MergeEnvDeps, PollHealthDeps {
+  /** Runs synchronously after the lifecycle lock is acquired and before any upgrade work. */
+  beforeTransaction?: () => void;
   backupDir?: string;
   composeFile?: string;
   stagedBaseFile?: string;
@@ -372,7 +375,18 @@ function defaultReadLocalVersion(versionFile: string): string | null {
   }
 }
 
-export async function runUpgrade(deps: UpgradeDeps = {}): Promise<boolean> {
+export function runUpgrade(deps: UpgradeDeps = {}): Promise<boolean> {
+  const release = acquireLifecycleLock("upgrade");
+  try {
+    deps.beforeTransaction?.();
+  } catch (error: unknown) {
+    release();
+    throw error;
+  }
+  return runUpgradeTransaction(deps).finally(release);
+}
+
+async function runUpgradeTransaction(deps: UpgradeDeps): Promise<boolean> {
   if (currentState === "running") {
     throw new Error("Upgrade already in progress");
   }

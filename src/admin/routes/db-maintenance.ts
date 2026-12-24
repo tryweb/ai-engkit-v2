@@ -8,6 +8,7 @@ import {
   getDeleteCounts,
   type DbMaintenanceDeps,
 } from "../lib/db-maintenance";
+import { LifecycleLockBusyError } from "../lib/lifecycle-lock";
 import {
   DAILY_RUN_AT_RE,
   DEFAULT_RETENTION_POLICY,
@@ -189,9 +190,18 @@ export function createDbMaintenanceRoutes(options: DbMaintenanceRoutesDeps = {})
 
     startInFlight = true;
     const runDeps = { ...(deps.maintenanceDeps ?? {}), allowDisabledPolicy: true };
-    void deps.runMaintenance(runDeps).catch(() => {}).finally(() => {
+    try {
+      const started = deps.runMaintenance(runDeps);
+      void started.catch(() => {}).finally(() => {
+        startInFlight = false;
+      });
+    } catch (error: unknown) {
       startInFlight = false;
-    });
+      if (error instanceof LifecycleLockBusyError) {
+        return c.json({ error: error.message, status: deps.getStatus() }, 409);
+      }
+      return c.json({ error: error instanceof Error ? error.message : String(error) }, 500);
+    }
 
     return c.json({ status: "started", log_url: "/api/admin/db-maintenance/log" }, 202);
   });

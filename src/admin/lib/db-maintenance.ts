@@ -7,11 +7,14 @@ import {
   getAiDevContainerRef,
   getComposeProject,
   getSelfBindSource,
+  getSelfContainerRef,
   shellQuote,
   type ExecResult,
 } from "./docker";
 import { readRetentionPolicy, type RetentionPolicy } from "./retention-policy";
 import { readEnvFile, resolveEnvPath } from "./env";
+import { acquireLifecycleLock } from "./lifecycle-lock";
+import { observeDbWriteQuiescence } from "./db-write-quiescence";
 import {
   buildRecreateSubcommand,
   resolveValidatedEffectiveCompose,
@@ -230,13 +233,39 @@ export async function defaultGetFreeSpace(
   return null;
 }
 
-async function defaultGetWalMtime(dbPath: string): Promise<number | null> {
-  const result = await execInAiDev(`stat -c %Y "${dbPath}-wal" 2>/dev/null || stat -f %m "${dbPath}-wal" 2>/dev/null || echo ""`, 5_000);
-  if (result.exitCode === 0 && result.stdout.trim()) {
-    const n = parseInt(result.stdout.trim(), 10);
-    if (!Number.isNaN(n)) return n;
+async function defaultGetWalMtime(dbPath: string, volume?: string, imageId?: string): Promise<string | null> {
+  // Use the named volume read-only so this works both before and after
+  // ai-dev is stopped. `null` means the WAL is explicitly absent; execution
+  // or parsing failures throw and are handled as unsafe by the caller.
+  const resolvedVolume = volume ?? await resolveDataVolume();
+  let resolvedImage = imageId;
+  if (resolvedImage === undefined) {
+    const selfRef = await getSelfContainerRef();
+    const inspected = await dockerCommand(`inspect --format='{{.Image}}' ${selfRef}`, 10_000);
+    const candidate = inspected.stdout.trim();
+    if (inspected.exitCode !== 0 || !/^sha256:[a-f0-9]{64}$/.test(candidate)) {
+      throw new Error("Unable to resolve admin container image ID for WAL stat helper");
+    }
+    resolvedImage = candidate;
   }
-  return null;
+  const file = safeDbFilename(dbPath);
+  const result = await dockerCommand(
+    `run --rm --user 0:0 -v ${resolvedVolume}:/data:ro --entrypoint /bin/sh ${resolvedImage} -c 'if [ -e /data/${file}-wal ]; then stat --format="%s %y" /data/${file}-wal; else echo MISSING; fi'`,
+    10_000,
+  );
+  if (result.exitCode !== 0) throw new Error(result.stderr || result.stdout || "WAL stat failed");
+  if (result.stdout.trim() === "MISSING") return null;
+  const snapshot = result.stdout.trim();
+  if (/^\d+ \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{1,9} [+-]\d{4}$/.test(snapshot)) return snapshot;
+  throw new Error("WAL stat returned an invalid result");
+}
+
+function safeDbFilename(dbPath: string): string {
+  const file = dbPath.split("/").pop() ?? "";
+  if (!/^[A-Za-z0-9_.-]+$/.test(file) || file === "." || file === "..") {
+    throw new Error("Database filename is not safe for volume commands");
+  }
+  return file;
 }
 
 async function defaultStopAiDev(): Promise<ExecResult> {
@@ -354,7 +383,7 @@ export async function defaultCreateBackup(
     const msg = error instanceof Error ? error.message : String(error);
     return { stdout: "", stderr: `Cannot determine data volume for backup: ${msg}`, exitCode: 1 };
   }
-  const file = dbPath.split("/").pop() || "opencode.db";
+  const file = safeDbFilename(dbPath);
   const result = await (overrides.dockerCommandFn ?? dockerCommand)(
     `run --rm -v ${volume}:/src:ro -v ${shellQuote(`${hostBackupPath}:/dst`)} alpine sh -c 'apk add --no-cache sqlite > /dev/null 2>&1 && sqlite3 /src/${file} ".backup /tmp/opencode.db" && gzip -6 -c /tmp/opencode.db > /dst/opencode.db.gz'`,
     120_000,
@@ -393,15 +422,15 @@ async function defaultRunSql(sql: string, dbPath: string): Promise<ExecResult> {
  * SQL travels base64-encoded on stdin — the alphabet is shell-safe at every
  * layer, avoiding nested-quoting bugs entirely.
  */
-async function defaultRunSqlOnVolume(sql: string, dbPath: string): Promise<ExecResult> {
+async function defaultRunSqlOnVolume(sql: string, dbPath: string, resolvedVolume?: string): Promise<ExecResult> {
   let volume: string;
   try {
-    volume = await resolveDataVolume();
+    volume = resolvedVolume ?? await resolveDataVolume();
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
     return { stdout: "", stderr: `Cannot determine data volume for SQL run: ${msg}`, exitCode: 1 };
   }
-  const file = dbPath.split("/").pop() || "opencode.db";
+  const file = safeDbFilename(dbPath);
   const b64 = Buffer.from(sql, "utf8").toString("base64");
   // apk output is intentionally NOT suppressed: a failed install must surface
   // instead of failing later with an empty "exit code 1".
@@ -437,11 +466,13 @@ export interface DbMaintenanceDeps {
   readRetentionPolicy?: () => RetentionPolicy;
   getDbFileSize?: () => Promise<number | null>;
   getFreeSpace?: () => Promise<number | null>;
-  getWalMtime?: () => Promise<number | null>;
+  getWalMtime?: () => Promise<string | null>;
   stopAiDev?: () => Promise<ExecResult>;
   startAiDev?: () => Promise<ExecResult>;
   isAiDevRunning?: () => Promise<boolean>;
   waitForIdle?: () => Promise<IdleWaitOutcome>;
+  probeForIdle?: () => Promise<boolean | null>;
+  observeDbWriteQuiescence?: (options: { dbPath: string }) => Promise<boolean>;
   sleepMs?: (ms: number) => Promise<void>;
   healthTimeoutMs?: number;
   pollIntervalMs?: number;
@@ -545,22 +576,52 @@ export async function getDeleteCounts(
   };
 }
 
-export async function runMaintenance(deps: DbMaintenanceDeps = {}): Promise<boolean> {
+export function runMaintenance(deps: DbMaintenanceDeps = {}): Promise<boolean> {
+  const releaseLifecycleLock = acquireLifecycleLock("db-maintenance");
   if (currentState === "running") {
+    releaseLifecycleLock();
     throw new Error("Maintenance already in progress");
   }
+  return runMaintenanceLocked(deps, releaseLifecycleLock);
+}
 
+async function runMaintenanceLocked(
+  deps: DbMaintenanceDeps,
+  releaseLifecycleLock: () => void,
+): Promise<boolean> {
   const dbPath = deps.dbPath ?? DEFAULT_DB_PATH;
   const backupDir = deps.backupDir ?? DEFAULT_BACKUP_DIR;
   const freeSpacePath = deps.freeSpacePath ?? "/home/devuser/.local/share/opencode";
   const readPolicy = deps.readRetentionPolicy ?? readRetentionPolicy;
   const getDbFileSize = deps.getDbFileSize ?? (() => defaultGetDbFileSize(dbPath));
   const getFreeSpace = deps.getFreeSpace ?? (() => defaultGetFreeSpace(freeSpacePath));
-  const getWalMtime = deps.getWalMtime ?? (() => defaultGetWalMtime(dbPath));
+  let resolvedWalVolume: string | undefined;
+  let resolvedHelperImage: string | undefined;
+  const prepareWalReader = async (): Promise<void> => {
+    if (deps.getWalMtime !== undefined) return;
+    // Resolve while the admin and ai-dev containers are available, then reuse
+    // these IDs after stop; no image pull or running-container lookup is needed.
+    resolvedWalVolume ??= await resolveDataVolume();
+    if (resolvedHelperImage === undefined) {
+      const selfRef = await getSelfContainerRef();
+      const inspected = await dockerCommand(`inspect --format='{{.Image}}' ${selfRef}`, 10_000);
+      const imageId = inspected.stdout.trim();
+      if (inspected.exitCode !== 0 || !/^sha256:[a-f0-9]{64}$/.test(imageId)) {
+        throw new Error("Unable to resolve admin container image ID for WAL stat helper");
+      }
+      resolvedHelperImage = imageId;
+    }
+  };
+  const getWalMtime = deps.getWalMtime ?? (async () => {
+    await prepareWalReader();
+    return defaultGetWalMtime(dbPath, resolvedWalVolume, resolvedHelperImage);
+  });
   const stopAiDev = deps.stopAiDev ?? defaultStopAiDev;
   const startAiDev = deps.startAiDev ?? defaultStartAiDev;
   const isRunning = deps.isAiDevRunning ?? defaultIsAiDevRunning;
   const waitForIdle = deps.waitForIdle ?? (() => waitForIdleSessions(probeIdleViaOpenCodeServer));
+  const probeForIdle = deps.probeForIdle ?? probeIdleViaOpenCodeServer;
+  const observeWrites = deps.observeDbWriteQuiescence ?? observeDbWriteQuiescence;
   const sleepFn = deps.sleepMs ?? sleep;
   const healthTimeoutMs = deps.healthTimeoutMs ?? 120_000;
   const pollIntervalMs = deps.pollIntervalMs ?? 3_000;
@@ -575,7 +636,7 @@ export async function runMaintenance(deps: DbMaintenanceDeps = {}): Promise<bool
   // In-window SQL must NOT use the live runner: ai-dev is stopped from quiesce
   // on, so docker exec is unreachable. Bind the local to the volume runner;
   // getDeleteCounts keeps the live default via its own deps (pre-stop reads).
-  const runSql = deps.runSqlOnVolume ?? ((sql: string) => defaultRunSqlOnVolume(sql, dbPath));
+  const runSql = deps.runSqlOnVolume ?? ((sql: string) => defaultRunSqlOnVolume(sql, dbPath, resolvedWalVolume));
   const headroomMultiplier = deps.headroomMultiplier ?? DEFAULT_HEADROOM_MULTIPLIER;
   const criticalFloorBytes = deps.criticalFloorBytes ?? DEFAULT_CRITICAL_FLOOR_BYTES;
   const nowMs = deps.nowMs ?? Date.now;
@@ -596,6 +657,7 @@ export async function runMaintenance(deps: DbMaintenanceDeps = {}): Promise<bool
     return false;
   };
 
+  let aiDevStopped = false;
   try {
     // --- Guard: retention policy enabled (manual runs may opt out) ---
     const policy = readPolicy();
@@ -652,6 +714,9 @@ export async function runMaintenance(deps: DbMaintenanceDeps = {}): Promise<bool
       return failStep("backup", `Backup retention cleanup failed: ${detail} — refusing to delete`);
     }
 
+    // Prepare helper image and volume before the idle/write observation window.
+    await prepareWalReader();
+
     // --- Idle-session wait: never stop ai-dev while sessions are running ---
     // Unlike restart's force fallback, maintenance fails closed here: deleting
     // sessions out from under a running agent is worse than skipping the run.
@@ -665,25 +730,55 @@ export async function runMaintenance(deps: DbMaintenanceDeps = {}): Promise<bool
           : "Session status unavailable — cannot confirm idleness";
       return failStep("quiesce", `${reason} — refusing to stop ai-dev`);
     }
+    // Resolve/read the WAL before the observation window. The final idle
+    // probe below is then the only operation between observation and stop.
+    await getWalMtime();
+    let writesQuiescent = false;
+    try {
+      writesQuiescent = await observeWrites({ dbPath });
+    } catch {
+      writesQuiescent = false;
+    }
+    if (!writesQuiescent) {
+      return failStep("quiesce", "Database writes did not become quiescent — refusing to stop ai-dev");
+    }
+    let stillIdle: boolean | null = null;
+    try {
+      stillIdle = await probeForIdle();
+    } catch {
+      stillIdle = null;
+    }
+    if (stillIdle !== true) {
+      const reason = stillIdle === false
+        ? "Active opencode sessions appeared during the database-write observation"
+        : "Session status unavailable during the database-write observation";
+      return failStep("quiesce", `${reason} — refusing to stop ai-dev`);
+    }
 
     // --- Step 2: quiesce (stop ai-dev, confirm WAL frozen) ---
     emit("quiesce", "running", "Stopping ai-dev for single-writer window...");
-    const walBefore = await getWalMtime();
     const stopResult = await stopAiDev();
     if (stopResult.exitCode !== 0) {
       const detail = stopResult.stderr || stopResult.stdout || `exit code ${stopResult.exitCode}`;
       return failStep("quiesce", `Failed to stop ai-dev: ${detail}`);
     }
+    aiDevStopped = true;
 
-    // Confirm WAL frozen: mtime must not advance after stop
+    // Stop may legitimately checkpoint and remove the WAL. Establish freeze
+    // only by comparing two post-stop observations; missing is valid only
+    // when both samples agree that it is absent.
+    const walAfterStop = await getWalMtime();
     await sleepFn(500);
-    const walAfter = await getWalMtime();
-    if (walBefore !== null && walAfter !== null && walAfter > walBefore) {
-      // WAL still advancing — writer still active
+    const walAfterWait = await getWalMtime();
+    if (walAfterStop !== walAfterWait) {
+      // WAL metadata changed during the post-stop observation window.
       // Attempt restart before failing
       const restartAttempt = await startAiDev();
       void restartAttempt;
-      return failStep("quiesce", `WAL not frozen after stop (mtime ${walBefore} → ${walAfter}) — writer may still be active`);
+      return failStep(
+        "quiesce",
+        `WAL changed after stop (mtime ${walAfterStop ?? "absent"} → ${walAfterWait ?? "absent"}) — refusing destructive SQL`,
+      );
     }
 
     emit("quiesce", "success", "ai-dev stopped, WAL frozen");
@@ -815,12 +910,17 @@ export async function runMaintenance(deps: DbMaintenanceDeps = {}): Promise<bool
     }
     currentState = "failed";
     lastError = msg;
-    // Best-effort restart if we stopped ai-dev
-    try {
-      await (deps.startAiDev ?? defaultStartAiDev)();
-    } catch {
-      // ignore restart failure during error handling
+    // Do not create/recreate a container for failures that happened before a
+    // confirmed stop (for example a failed pre-stop volume/WAL probe).
+    if (aiDevStopped) {
+      try {
+        await startAiDev();
+      } catch {
+        // ignore restart failure during error handling
+      }
     }
     return false;
+  } finally {
+    releaseLifecycleLock();
   }
 }
