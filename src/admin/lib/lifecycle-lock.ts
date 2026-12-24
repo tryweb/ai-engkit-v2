@@ -24,22 +24,21 @@ const AI_DEV_HOST_LOCK_PATH = "/opt/ai-engkit/lifecycle/lifecycle.lock";
 
 type FlockFn = (fd: number, operation: number) => number;
 
-let flockLibrary: ReturnType<typeof dlopen> | null = null;
-let flockSymbol: FlockFn | null | undefined;
+let flockHandle: { readonly library: ReturnType<typeof dlopen>; readonly fn: FlockFn } | null | undefined;
 
 function getFlock(): FlockFn | null {
-  if (flockLibrary !== null && flockSymbol !== undefined) return flockSymbol;
-  if (flockSymbol !== undefined) return flockSymbol;
+  if (flockHandle !== undefined) return flockHandle?.fn ?? null;
   try {
-    const lib = dlopen("libc.so.6", {
+    // Release builds are Ubuntu/glibc Linux; keep the loaded library referenced
+    // so Bun FFI symbols remain valid for the process lifetime.
+    const library = dlopen("libc.so.6", {
       flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 },
     });
-    flockLibrary = lib;
-    flockSymbol = lib.symbols.flock as FlockFn;
+    flockHandle = { library, fn: library.symbols.flock as FlockFn };
   } catch {
-    flockSymbol = null;
+    flockHandle = null;
   }
-  return flockSymbol;
+  return flockHandle?.fn ?? null;
 }
 
 export class LifecycleLockBusyError extends Error {
@@ -52,15 +51,17 @@ export class LifecycleLockBusyError extends Error {
 function resolveHostLockPath(): string | null {
   const configured = process.env.LIFECYCLE_LOCK_PATH?.trim();
   if (configured) return configured;
-  if (process.env.NODE_ENV === "test") return null;
   // Admin container: admin-data is bind-mounted. ai-dev container: the
   // lifecycle subdirectory is mounted directly at /opt/ai-engkit/lifecycle;
   // both paths resolve to the same host file.
   if (existsSync("/opt/ai-engkit/admin-data")) return ADMIN_HOST_LOCK_PATH;
   if (existsSync(dirname(AI_DEV_HOST_LOCK_PATH))) return AI_DEV_HOST_LOCK_PATH;
-  // Outside an Admin/ai-dev container (for example unit tests on a developer
-  // host) the shared lifecycle mount does not exist; keep the in-process guard.
-  return null;
+  // Unit tests run without the Compose mounts. Production must not silently
+  // fall back to a process-local lock, so require an explicit opt-out or path.
+  if (process.env.AI_ENGKIT_ALLOW_PROCESS_LOCAL_LOCK === "1") return null;
+  throw new Error(
+    "Host lifecycle lock path not found; set LIFECYCLE_LOCK_PATH (or AI_ENGKIT_ALLOW_PROCESS_LOCAL_LOCK=1 for non-production tooling)",
+  );
 }
 
 function readHostLockOwner(path: string): string | null {

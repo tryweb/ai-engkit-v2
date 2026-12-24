@@ -14,6 +14,7 @@
 # Literal close-paren for the $(shell) block below: make ends a function call
 # at the first unbalanced ), so case arms cannot contain a raw ).
 CP := )
+LIFECYCLE_LOCK := admin-data-v2/lifecycle/lifecycle.lock
 COMPOSE := $(shell \
   ref=$$(grep -E '^AI_ENGKIT_COMPOSE_OVERLAY=' .env 2>/dev/null | tail -1 | cut -d= -f2-); \
   if [ -z "$$ref" ]; then echo "docker compose --env-file .env -f docker-compose.yml"; \
@@ -31,15 +32,18 @@ help: ## Show this table
 	@grep -E '^[a-z-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  make %-12s %s\n", $$1, $$2}'
 
 up: ## Start / recreate (re-reads .env; use after editing it)
-	$(COMPOSE) up -d
+	@mkdir -p admin-data-v2/lifecycle
+	@flock -n -E 75 $(LIFECYCLE_LOCK) $(COMPOSE) up -d || { rc=$$?; if [ $$rc -eq 75 ]; then echo "Lifecycle operation already in progress (host lifecycle lock)" >&2; fi; exit $$rc; }
 down: ## Stop services (volumes kept, no data loss)
-	$(COMPOSE) down
+	@mkdir -p admin-data-v2/lifecycle
+	@flock -n -E 75 $(LIFECYCLE_LOCK) $(COMPOSE) down || { rc=$$?; if [ $$rc -eq 75 ]; then echo "Lifecycle operation already in progress (host lifecycle lock)" >&2; fi; exit $$rc; }
 ps: ## Container status
 	$(COMPOSE) ps
 logs: ## Follow logs, optionally SVC=ai-dev|ai-admin
 	$(COMPOSE) logs -f --tail=200 $(SVC)
 restart: ## Restart, optionally SVC=ai-dev|ai-admin
-	$(COMPOSE) restart $(SVC)
+	@mkdir -p admin-data-v2/lifecycle
+	@flock -n -E 75 $(LIFECYCLE_LOCK) $(COMPOSE) restart $(SVC) || { rc=$$?; if [ $$rc -eq 75 ]; then echo "Lifecycle operation already in progress (host lifecycle lock)" >&2; fi; exit $$rc; }
 pull: ## Pull latest v2 images (no recreate)
 	$(COMPOSE) pull
 status: ## Health overview (ports follow .env defaults 8002/8082)

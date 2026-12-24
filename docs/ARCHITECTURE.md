@@ -579,7 +579,7 @@ graph TB
     style VOL_GLAB fill:#e8f5e9
 ```
 
-The ai-admin sidecar additionally bind-mounts the **host install directory** (not volumes): `./.env`, `./docker-compose.yml`, `./admin-data-v2`, `./backups-v2` (rw), `./extensions` (ro). `ai-dev` also bind-mounts `./admin-data-v2/lifecycle` at `/opt/ai-engkit/lifecycle` for the kernel `flock` lifecycle lock shared with `ai-admin` and `upgrade-v2.sh`; the dev stack uses the separate `lifecycle-v2dev` named volume instead. Otherwise the V2 dev stack's `ai-dev` is bind-free (apart from the Docker socket); its `ai-admin` keeps two host binds (`./admin-data-v2/upgrade-base.yml`, `./extensions`) so overlay validation renders against real files.
+The ai-admin sidecar additionally bind-mounts the **host install directory** (not volumes): `./.env`, `./docker-compose.yml`, `./admin-data-v2`, `./backups-v2` (rw), `./extensions` (ro). `ai-dev` also bind-mounts `./admin-data-v2/lifecycle` at `/opt/ai-engkit/lifecycle` for the kernel `flock` lifecycle lock shared with `ai-admin`, `upgrade-v2.sh`, and `Makefile.v2` lifecycle targets; the dev stack uses the separate `lifecycle-v2dev` named volume instead. Otherwise the V2 dev stack's `ai-dev` is bind-free (apart from the Docker socket); its `ai-admin` keeps two host binds (`./admin-data-v2/upgrade-base.yml`, `./extensions`) so overlay validation renders against real files.
 
 ### Persistence Strategy
 

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -9,6 +10,9 @@ const sandboxes: string[] = [];
 afterEach(() => {
   for (const dir of sandboxes.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+const realSqlite3 = ["/usr/bin/sqlite3", "/usr/local/bin/sqlite3"].find((path) => existsSync(path));
+const realSqliteTest = test.skipIf(realSqlite3 === undefined);
 
 type ProbeOptions = {
   registry?: Record<string, number>;
@@ -21,6 +25,9 @@ type ProbeOptions = {
   claimColumns?: number;
   busyClaims?: number;
   sqliteFails?: boolean;
+  realSqlite?: boolean;
+  setupSql?: string;
+  seedSql?: string;
 };
 
 function runProbe(options: ProbeOptions = {}): number {
@@ -31,7 +38,21 @@ function runProbe(options: ProbeOptions = {}): number {
   const registry = join(home, ".config/openchamber/managed-opencode");
   const dataDir = join(home, ".local/share/opencode");
   mkdirSync(join(dataDir), { recursive: true });
-  writeFileSync(join(dataDir, "opencode.db"), "");
+  const dbPath = join(dataDir, "opencode.db");
+  if (options.realSqlite) {
+    const db = new Database(dbPath);
+    try {
+      db.exec(
+        options.setupSql ??
+          "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, time_suspended INTEGER, resume_attempts INTEGER NOT NULL DEFAULT 0, doorbell INTEGER NOT NULL DEFAULT 0);",
+      );
+      if (options.seedSql) db.exec(options.seedSql);
+    } finally {
+      db.close();
+    }
+  } else {
+    writeFileSync(dbPath, "");
+  }
   mkdirSync(bin, { recursive: true });
   mkdirSync(registry, { recursive: true });
   for (const [name, port] of Object.entries(options.registry ?? {})) {
@@ -76,7 +97,10 @@ esac
     sort: `#!/bin/sh\n/usr/bin/sort "$@"\n`,
     cut: `#!/bin/sh\n/usr/bin/cut "$@"\n`,
     base64: `#!/bin/sh\n/usr/bin/base64 "$@"\n`,
-    sqlite3: `#!/bin/sh
+    sqlite3:
+      options.realSqlite && realSqlite3 !== undefined
+        ? `#!/bin/sh\nexec ${realSqlite3} "$@"\n`
+        : `#!/bin/sh
 ${options.sqliteFails ? "exit 1" : ""}
 sql=""
 for arg in "$@"; do sql="$arg"; done
@@ -122,6 +146,42 @@ describe("OpenCode session idle probe shell behavior", () => {
   test("fails closed when durable execution state is unreadable or has an unexpected schema", () => {
     expect(runProbe({ registry: { "server.json": 4100 }, sqliteFails: true })).toBe(2);
     expect(runProbe({ registry: { "server.json": 4100 }, claimColumns: 1 })).toBe(2);
+  });
+
+  realSqliteTest("real SQLite: an empty V2 claim table is idle", () => {
+    expect(
+      runProbe({
+        registry: { "server.json": 4100 },
+        realSqlite: true,
+        setupSql:
+          "PRAGMA journal_mode=WAL; CREATE TABLE session_v2 (id TEXT PRIMARY KEY, time_suspended INTEGER, resume_attempts INTEGER NOT NULL DEFAULT 0, doorbell INTEGER NOT NULL DEFAULT 0);",
+      }),
+    ).toBe(0);
+  });
+
+  realSqliteTest("real SQLite: durable claim rows are busy even with an empty active map", () => {
+    for (const seedSql of [
+      "INSERT INTO session_v2 (id, time_suspended) VALUES ('ses_claimed', 1000);",
+      "INSERT INTO session_v2 (id, resume_attempts) VALUES ('ses_retry', 1);",
+    ]) {
+      expect(
+        runProbe({
+          registry: { "server.json": 4100 },
+          realSqlite: true,
+          seedSql,
+        }),
+      ).toBe(1);
+    }
+  });
+
+  realSqliteTest("real SQLite: missing claim columns fail closed", () => {
+    expect(
+      runProbe({
+        registry: { "server.json": 4100 },
+        realSqlite: true,
+        setupSql: "CREATE TABLE session_v2 (id TEXT PRIMARY KEY);",
+      }),
+    ).toBe(2);
   });
 
   test("skips the v2 durable claim check for a v1-only database", () => {

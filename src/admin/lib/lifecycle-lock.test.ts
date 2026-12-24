@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { acquireLifecycleLock, LifecycleLockBusyError, _resetLifecycleLock } from "./lifecycle-lock";
 
 const originalLockPath = process.env.LIFECYCLE_LOCK_PATH;
+const hasSharedMount = existsSync("/opt/ai-engkit/admin-data") || existsSync("/opt/ai-engkit/lifecycle");
 
 afterEach(() => {
   _resetLifecycleLock();
@@ -70,6 +71,21 @@ describe("lifecycle host lock", () => {
       next();
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test.skipIf(hasSharedMount)("fails closed when no shared lifecycle mount or explicit path exists", () => {
+    const savedPath = process.env.LIFECYCLE_LOCK_PATH;
+    const savedAllow = process.env.AI_ENGKIT_ALLOW_PROCESS_LOCAL_LOCK;
+    delete process.env.LIFECYCLE_LOCK_PATH;
+    delete process.env.AI_ENGKIT_ALLOW_PROCESS_LOCAL_LOCK;
+    try {
+      expect(() => acquireLifecycleLock("no-mount")).toThrow("Host lifecycle lock path not found");
+    } finally {
+      if (savedPath === undefined) delete process.env.LIFECYCLE_LOCK_PATH;
+      else process.env.LIFECYCLE_LOCK_PATH = savedPath;
+      if (savedAllow === undefined) delete process.env.AI_ENGKIT_ALLOW_PROCESS_LOCAL_LOCK;
+      else process.env.AI_ENGKIT_ALLOW_PROCESS_LOCAL_LOCK = savedAllow;
     }
   });
 });

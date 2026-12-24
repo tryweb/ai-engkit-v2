@@ -13,10 +13,12 @@ session continuing to write while `/api/session/active` returned an empty map.
   for it to finish before retrying. Admin acquires a kernel `flock` on the
   shared lifecycle file (`/opt/ai-engkit/admin-data/lifecycle/lifecycle.lock`,
   mounted at `/opt/ai-engkit/lifecycle/lifecycle.lock` in ai-dev), which also
-  coordinates with host `upgrade-v2.sh` and ai-dev startup reconciliation
-  (`scripts/reconcile-agent-models.sh`) when a model change is applied. Direct
-  Docker commands, `Makefile.v2` targets, and `install-v2.sh` remain
-  cooperative: do not run them concurrently with maintenance.
+  coordinates with host `upgrade-v2.sh`, `Makefile.v2` `up`/`down`/`restart`,
+  and ai-dev startup reconciliation (`scripts/reconcile-agent-models.sh`) when
+  a model change is applied. Direct `docker` commands and `install-v2.sh`
+  remain cooperative: do not run them concurrently with maintenance. If the
+  shared mount is missing, lifecycle operations fail closed; set
+  `LIFECYCLE_LOCK_PATH` only for non-standard layouts.
 - Maintenance refuses to stop ai-dev if no OpenCode server can be reached or
   the idle signal is malformed. A reachable server with an empty active map
   reports only what that server knows, so the probe also checks the durable
