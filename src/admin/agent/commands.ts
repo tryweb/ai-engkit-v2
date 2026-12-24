@@ -685,6 +685,78 @@ export async function probeIdleViaOpenCodeServer(): Promise<boolean | null> {
 }
 
 /**
+ * Best-effort list of session IDs that currently block an idle check: active
+ * server sessions plus durable session_v2 execution claims. Used only for
+ * failure diagnostics (e.g. maintenance idle timeout), so any query failure
+ * returns an empty list instead of changing the maintenance decision.
+ */
+export const OPENCODE_SESSION_BLOCKERS_SCRIPT = `
+CANDIDATES="$(for file in ${managedRegistryFindTS('"$HOME/.config/openchamber/managed-opencode"')}; do jq -r '.port // empty' "$file" 2>/dev/null; done)"
+CANDIDATES="$CANDIDATES $(pgrep -af 'opencode serve' 2>/dev/null | grep -o -e '--port[[:space:]][0-9]*' | tail -1 | awk '{print $2}')"
+IDS=""
+add_id() {
+  [ -n "$1" ] || return 0
+  case " $IDS " in *" $1 "*) ;; *) IDS="$IDS $1" ;; esac
+}
+if [ -n "\${OPENCODE_SERVER_PASSWORD:-}" ]; then
+  AUTH="Basic $(printf '%s' "opencode:\${OPENCODE_SERVER_PASSWORD}" | base64)"
+else
+  AUTH=""
+fi
+api_get() {
+  if [ -n "$AUTH" ]; then
+    curl -fsS -m 5 -H "Authorization: $AUTH" "http://127.0.0.1:\${PORT}$1" 2>/dev/null
+  else
+    curl -fsS -m 5 "http://127.0.0.1:\${PORT}$1" 2>/dev/null
+  fi
+}
+oc_session_get() {
+  if [ -n "\${OPENCODE_SERVER_PASSWORD:-}" ]; then
+    curl -fsS -m 5 -u "opencode:\${OPENCODE_SERVER_PASSWORD}" "http://127.0.0.1:\${PORT}/session$1" 2>/dev/null
+  else
+    curl -fsS -m 5 "http://127.0.0.1:\${PORT}/session$1" 2>/dev/null
+  fi
+}
+TRIED=""
+for PORT in $CANDIDATES; do
+  [ -n "$PORT" ] || continue
+  case " $TRIED " in *" $PORT "*) continue ;; esac
+  TRIED="$TRIED $PORT"
+  if V2ACTIVE=$(api_get "/api/session/active"); then
+    for id in $(printf '%s' "$V2ACTIVE" | jq -r 'if (.data | type) == "object" then (.data | keys[]) else empty end' 2>/dev/null); do
+      add_id "$id"
+    done
+    break
+  fi
+  if STATUS=$(oc_session_get "/status"); then
+    for id in $(printf '%s' "$STATUS" | jq -r 'if (type == "object" and ._tag == null) then (to_entries[] | select(.value.type == "busy" or .value.type == "retry") | .key) else empty end' 2>/dev/null); do
+      add_id "$id"
+    done
+    break
+  fi
+done
+DB_PATH="$HOME/.local/share/opencode/opencode.db"
+if [ -f "$DB_PATH" ]; then
+  HAS_V2=$(sqlite3 -readonly -cmd '.timeout 5000' "$DB_PATH" "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='session_v2';" 2>/dev/null) || HAS_V2=""
+  if [ "$HAS_V2" = "1" ]; then
+    CLAIM_COLUMNS=$(sqlite3 -readonly -cmd '.timeout 5000' "$DB_PATH" "SELECT COUNT(*) FROM pragma_table_info('session_v2') WHERE name IN ('time_suspended','resume_attempts');" 2>/dev/null) || CLAIM_COLUMNS=""
+    if [ "$CLAIM_COLUMNS" = "2" ]; then
+      for id in $(sqlite3 -readonly -cmd '.timeout 5000' "$DB_PATH" "SELECT id FROM session_v2 WHERE time_suspended IS NOT NULL OR resume_attempts <> 0 LIMIT 20;" 2>/dev/null); do
+        add_id "$id"
+      done
+    fi
+  fi
+fi
+printf '%s' "$IDS"
+`;
+
+export async function listOpenCodeBusySessionIds(): Promise<string[]> {
+  const result = await execInAiDev(OPENCODE_SESSION_BLOCKERS_SCRIPT, 15_000);
+  if (result.exitCode !== 0) return [];
+  return [...new Set(result.stdout.trim().split(/\s+/).filter(Boolean))].slice(0, 20);
+}
+
+/**
  * Poll the session probe until every session is idle, the deadline passes, or
  * the probe proves unavailable. Busy sessions keep waiting; repeated probe
  * failures give up early so a dead opencode server cannot block a restart

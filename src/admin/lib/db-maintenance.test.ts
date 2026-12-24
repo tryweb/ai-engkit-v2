@@ -246,6 +246,7 @@ function baseDeps(overrides: Partial<DbMaintenanceDeps> = {}): DbMaintenanceDeps
     startAiDev: async () => okExec(),
     isAiDevRunning: async () => true,
     waitForIdle: async () => "idle",
+    getIdleBlockers: async () => [],
     probeForIdle: async () => true,
     observeDbWriteQuiescence: async () => true,
     sleepMs: async () => {},
@@ -610,8 +611,16 @@ describe("quiesce and restart with health poll", () => {
   test("busy sessions defer the run without stopping ai-dev", async () => {
     let stopped = false;
     let deleted = false;
+    let createdBackupPath = "";
     const deps = baseDeps({
       waitForIdle: async () => "timeout",
+      getIdleBlockers: async () => ["ses_busy_1", "ses_busy_2"],
+      createBackup: async (backupPath) => {
+        createdBackupPath = backupPath;
+        mkdirSync(backupPath, { recursive: true });
+        writeFileSync(join(backupPath, "opencode.db.gz"), "backup");
+        return okExec();
+      },
       stopAiDev: async () => {
         stopped = true;
         return okExec();
@@ -625,10 +634,54 @@ describe("quiesce and restart with health poll", () => {
     expect(ok).toBe(false);
     expect(stopped).toBe(false);
     expect(deleted).toBe(false);
+    expect(existsSync(createdBackupPath)).toBe(false);
     expect(getMaintenanceState()).toBe("failed");
     const ev = getMaintenanceEventLog();
     expect(ev.some((e) => e.step === "quiesce" && e.status === "failure")).toBe(true);
-    expect(ev.some((e) => e.message.includes("refusing to stop ai-dev"))).toBe(true);
+    expect(
+      ev.some(
+        (e) =>
+          e.message.includes("refusing to stop ai-dev") &&
+          e.message.includes("ses_busy_1") &&
+          e.message.includes("ses_busy_2"),
+      ),
+    ).toBe(true);
+  });
+
+  test("pre-destructive quiesce failure removes the fresh backup", async () => {
+    let createdBackupPath = "";
+    const deps = baseDeps({
+      createBackup: async (backupPath) => {
+        createdBackupPath = backupPath;
+        mkdirSync(backupPath, { recursive: true });
+        writeFileSync(join(backupPath, "opencode.db.gz"), "backup");
+        return okExec();
+      },
+      observeDbWriteQuiescence: async () => false,
+    });
+    const ok = await runMaintenance(deps);
+    expect(ok).toBe(false);
+    expect(createdBackupPath).not.toBe("");
+    expect(existsSync(createdBackupPath)).toBe(false);
+  });
+
+  test("failure after destructive SQL starts keeps the backup", async () => {
+    let createdBackupPath = "";
+    const deps = baseDeps({
+      createBackup: async (backupPath) => {
+        createdBackupPath = backupPath;
+        mkdirSync(backupPath, { recursive: true });
+        writeFileSync(join(backupPath, "opencode.db.gz"), "backup");
+        return okExec();
+      },
+      runSqlOnVolume: async (sql) => {
+        if (sql.includes("DELETE FROM")) return failExec("delete failed", 1);
+        return okExec("0");
+      },
+    });
+    const ok = await runMaintenance(deps);
+    expect(ok).toBe(false);
+    expect(existsSync(createdBackupPath)).toBe(true);
   });
 
   test("unavailable session status fails closed", async () => {

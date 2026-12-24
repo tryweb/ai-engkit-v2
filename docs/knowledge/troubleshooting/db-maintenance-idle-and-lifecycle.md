@@ -31,9 +31,17 @@ session continuing to write while `/api/session/active` returned an empty map.
   writer barrier: intermittent writes or a new prompt after the check may be
   missed. Schedule a quiet window and independently confirm no work is in
   progress. Do not rely on `time_updated` recency alone as a busy indicator.
-- A quiesce failure can occur after a verified backup is created. Check the
-  maintenance event log for its path and available disk space before retrying;
-  do not automatically delete a backup that may be needed for recovery.
+- When the idle wait times out, the quiesce failure event lists blocking
+  session IDs from the server's active map and durable `session_v2` claims
+  (up to 10 IDs, with a count for the rest). Use them to identify the session
+  to interrupt before retrying.
+- If a run fails after backup verification and retention cleanup but before
+  destructive SQL starts (for example quiesce timeout/unavailable, write
+  quiescence failure, or WAL check failure), Admin removes the just-created
+  backup automatically so repeated retries do not accumulate full-size
+  backups. Backup verification/retention-cleanup failures preserve the current
+  backup, and failures after the delete step starts retain it as a recovery
+  artifact.
 
 ## Evidence and limits
 
@@ -41,6 +49,15 @@ session continuing to write while `/api/session/active` returned an empty map.
 - `src/admin/lib/lifecycle-lock.ts`: scope of the process-local guard.
 - `src/admin/lib/db-write-quiescence.ts`: sampled metadata and limitations.
 - `src/admin/lib/db-maintenance.ts`: stop, WAL check and maintenance flow.
+- `src/admin/agent/commands-idle-probe.test.ts` and
+  `src/admin/lib/db-maintenance.test.ts`: probe/blocker extraction, timeout
+  diagnostics, and backup cleanup/retention behavior.
 
 The reported orphan-session behavior has not been fixed in OpenCode itself.
 The guards above cannot supply an authoritative in-flight prompt signal.
+Deployment check on a host running OpenCode 2.6.7 against a copy of the live
+`opencode.db` confirmed: empty claims -> probe exit 0; `time_suspended` or
+`resume_attempts` claim with an empty active map -> exit 1; missing claim
+column -> exit 2 (fail closed); v1-only schema -> exit 0; no server candidate
+-> exit 2. The blockers script returned the seeded session IDs in both claim
+cases.

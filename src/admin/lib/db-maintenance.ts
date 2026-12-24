@@ -21,6 +21,7 @@ import {
   type EffectiveCompose,
 } from "./compose-overlay";
 import {
+  listOpenCodeBusySessionIds,
   probeIdleViaOpenCodeServer,
   waitForIdleSessions,
   type IdleWaitOutcome,
@@ -502,6 +503,7 @@ export interface DbMaintenanceDeps {
   startAiDev?: () => Promise<ExecResult>;
   isAiDevRunning?: () => Promise<boolean>;
   waitForIdle?: () => Promise<IdleWaitOutcome>;
+  getIdleBlockers?: () => Promise<string[]>;
   probeForIdle?: () => Promise<boolean | null>;
   observeDbWriteQuiescence?: (options: { dbPath: string }) => Promise<boolean>;
   sleepMs?: (ms: number) => Promise<void>;
@@ -643,6 +645,7 @@ async function runMaintenanceLocked(
   const startAiDev = deps.startAiDev ?? defaultStartAiDev;
   const isRunning = deps.isAiDevRunning ?? defaultIsAiDevRunning;
   const waitForIdle = deps.waitForIdle ?? (() => waitForIdleSessions(probeIdleViaOpenCodeServer));
+  const getIdleBlockers = deps.getIdleBlockers ?? listOpenCodeBusySessionIds;
   const probeForIdle = deps.probeForIdle ?? probeIdleViaOpenCodeServer;
   const observeWrites = deps.observeDbWriteQuiescence ?? observeDbWriteQuiescence;
   const sleepFn = deps.sleepMs ?? sleep;
@@ -681,6 +684,9 @@ async function runMaintenanceLocked(
   };
 
   let aiDevStopped = false;
+  let backupCreated = false;
+  let pruneCompleted = false;
+  let destructiveStarted = false;
   try {
     // --- Guard: retention policy enabled (manual runs may opt out) ---
     const policy = readPolicy();
@@ -715,6 +721,7 @@ async function runMaintenanceLocked(
     // missing host source dir on mount; createBackup fails closed instead.
     emit("backup", "running", "Creating compressed backup...");
 
+    backupCreated = true;
     const backupResult = await createBackup(backupPath);
     if (backupResult.exitCode !== 0) {
       const detail = backupResult.stderr || backupResult.stdout || `exit code ${backupResult.exitCode}`;
@@ -736,6 +743,7 @@ async function runMaintenanceLocked(
       const detail = error instanceof Error ? error.message : String(error);
       return failStep("backup", `Backup retention cleanup failed: ${detail} — refusing to delete`);
     }
+    pruneCompleted = true;
 
     // Prepare helper image and volume before the idle/write observation window.
     await prepareWalReader();
@@ -747,9 +755,21 @@ async function runMaintenanceLocked(
     emit("quiesce", "running", "Waiting for active opencode sessions to complete...");
     const idleOutcome = await waitForIdle();
     if (idleOutcome !== "idle") {
+      let blockers: string[] = [];
+      if (idleOutcome === "timeout") {
+        try {
+          blockers = [...new Set((await getIdleBlockers()).map((id) => id.trim()).filter(Boolean))];
+        } catch {
+          blockers = [];
+        }
+      }
+      const blockerDetail =
+        blockers.length > 0
+          ? ` — blocking sessions: ${blockers.slice(0, 10).join(", ")}${blockers.length > 10 ? ` (+${blockers.length - 10} more)` : ""}`
+          : "";
       const reason =
         idleOutcome === "timeout"
-          ? "Timed out waiting for active opencode sessions to complete"
+          ? `Timed out waiting for active opencode sessions to complete${blockerDetail}`
           : "Session status unavailable — cannot confirm idleness";
       return failStep("quiesce", `${reason} — refusing to stop ai-dev`);
     }
@@ -807,6 +827,7 @@ async function runMaintenanceLocked(
     emit("quiesce", "success", "ai-dev stopped, WAL frozen");
 
     // --- Step 3: delete (FK-correct, foreign_keys=ON) ---
+    destructiveStarted = true;
     emit("delete", "running", "Deleting expired sessions (FK-correct order)...");
     const cutoff = cutoffEpochMs(policy, nowMs());
 
@@ -944,6 +965,25 @@ async function runMaintenanceLocked(
     }
     return false;
   } finally {
+    // Failed runs before any destructive SQL (for example quiesce timeout or
+    // unavailable status) must not leave a fresh full-size backup behind on
+    // every retry. Once delete has started the backup is a recovery artifact
+    // and is intentionally retained.
+    if (
+      currentState === "failed" &&
+      backupCreated &&
+      pruneCompleted &&
+      !destructiveStarted
+    ) {
+      try {
+        await rm(backupPath, { recursive: true, force: true });
+      } catch (error: unknown) {
+        console.error(
+          "Failed to remove unused maintenance backup:",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    }
     releaseLifecycleLock();
   }
 }

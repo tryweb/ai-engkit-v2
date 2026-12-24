@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { OPENCODE_SESSION_PROBE_SCRIPT } from "./commands";
+import { OPENCODE_SESSION_BLOCKERS_SCRIPT, OPENCODE_SESSION_PROBE_SCRIPT } from "./commands";
 
 const sandboxes: string[] = [];
 afterEach(() => {
@@ -28,9 +28,11 @@ type ProbeOptions = {
   realSqlite?: boolean;
   setupSql?: string;
   seedSql?: string;
+  script?: string;
+  busyClaimIds?: string;
 };
 
-function runProbe(options: ProbeOptions = {}): number {
+function runProbeRaw(options: ProbeOptions = {}): { status: number; stdout: string; stderr: string } {
   const root = mkdtempSync(join(tmpdir(), "idle-probe-"));
   sandboxes.push(root);
   const home = join(root, "home");
@@ -73,7 +75,9 @@ if [ "$#" -gt 0 ]; then input=$(/bin/cat "$1"); else input=$(/bin/cat); fi
 case "$expr" in
   '.port // empty') printf '%s' "$input" | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin).get("port", ""))' ;;
   'if (.data | type) == "object" then (.data | length) else empty end') [ -n "$input" ] || exit 1; printf '%s' "$input" | /usr/bin/python3 -c 'import json,sys; x=json.load(sys.stdin).get("data"); print(len(x)) if isinstance(x,dict) else sys.exit(1)' ;;
+  'if (.data | type) == "object" then (.data | keys[]) else empty end') [ -n "$input" ] || exit 1; printf '%s' "$input" | /usr/bin/python3 -c 'import json,sys; x=json.load(sys.stdin).get("data"); print("\\n".join(x.keys())) if isinstance(x,dict) else sys.exit(1)' ;;
   'if (type == "object" and ._tag == null) then ([to_entries[] | .value | select(.type == "busy" or .type == "retry")] | length) else empty end') printf '%s' "$input" | /usr/bin/python3 -c 'import json,sys; x=json.load(sys.stdin); print(sum(1 for v in x.values() if isinstance(v,dict) and v.get("type") in ("busy","retry"))) if isinstance(x,dict) and x.get("_tag") is None else sys.exit(1)' ;;
+  'if (type == "object" and ._tag == null) then (to_entries[] | select(.value.type == "busy" or .value.type == "retry") | .key) else empty end') printf '%s' "$input" | /usr/bin/python3 -c 'import json,sys; x=json.load(sys.stdin); print("\\n".join(k for k,v in x.items() if isinstance(v,dict) and v.get("type") in ("busy","retry"))) if isinstance(x,dict) and x.get("_tag") is None else sys.exit(1)' ;;
   *) exit 1 ;;
 esac
 `,
@@ -107,6 +111,7 @@ for arg in "$@"; do sql="$arg"; done
 case "$sql" in
   *sqlite_master*) printf '%s\\n' '${options.hasV2 ?? 1}' ;;
   *pragma_table_info*) printf '%s\\n' '${options.claimColumns ?? 2}' ;;
+  *SELECT*id*FROM*session_v2*) printf '%s\\n' '${options.busyClaimIds ?? ""}' ;;
   *time_suspended*) printf '%s\\n' '${options.busyClaims ?? 0}' ;;
   *) exit 1 ;;
 esac
@@ -117,13 +122,17 @@ esac
     writeFileSync(path, body, { mode: 0o755 });
   }
   const script = join(root, "probe.sh");
-  writeFileSync(script, OPENCODE_SESSION_PROBE_SCRIPT);
+  writeFileSync(script, options.script ?? OPENCODE_SESSION_PROBE_SCRIPT);
   const result = spawnSync("/bin/sh", [script], {
     env: { ...process.env, PATH: bin, HOME: home, OPENCODE_SERVER_PASSWORD: "" },
     encoding: "utf8",
   });
   if (result.error) throw result.error;
-  return result.status ?? 2;
+  return { status: result.status ?? 2, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+}
+
+function runProbe(options: ProbeOptions = {}): number {
+  return runProbeRaw(options).status;
 }
 
 describe("OpenCode session idle probe shell behavior", () => {
@@ -195,5 +204,41 @@ describe("OpenCode session idle probe shell behavior", () => {
 
   test("finds a usable server in a nested registry directory", () => {
     expect(runProbe({ registry: { "nested/server.json": 4100 } })).toBe(0);
+  });
+
+  test("blockers script merges active-map keys and durable claim IDs without duplicates", () => {
+    const result = runProbeRaw({
+      script: OPENCODE_SESSION_BLOCKERS_SCRIPT,
+      registry: { "server.json": 4100 },
+      active: '{"data":{"ses_active":{"type":"running"}}}',
+      busyClaimIds: "ses_active\nses_claimed\nses_retry",
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim().split(/\s+/).sort()).toEqual([
+      "ses_active",
+      "ses_claimed",
+      "ses_retry",
+    ]);
+  });
+
+  test("blockers script also reports v1 busy/retry session keys", () => {
+    const result = runProbeRaw({
+      script: OPENCODE_SESSION_BLOCKERS_SCRIPT,
+      registry: { "server.json": 4100 },
+      activeFails: true,
+      status: '{"ses_busy":{"type":"busy"},"ses_retry":{"type":"retry"},"ses_idle":{"type":"idle"}}',
+      busyClaims: 0,
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim().split(/\s+/).sort()).toEqual(["ses_busy", "ses_retry"]);
+  });
+
+  test("blockers script returns no IDs when both sources are empty", () => {
+    const result = runProbeRaw({
+      script: OPENCODE_SESSION_BLOCKERS_SCRIPT,
+      registry: { "server.json": 4100 },
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe("");
   });
 });
