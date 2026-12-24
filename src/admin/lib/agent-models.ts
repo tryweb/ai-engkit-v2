@@ -334,6 +334,7 @@ export function createAgentModelsLib(deps: AgentModelsDeps = REAL_DEPS) {
   }
 
   async function applyAndVerifyBatch(changes: readonly AgentModelChange[], verification: VerificationMode = "readiness", source: AgentModelChangeSource = "admin-apply"): Promise<ReadonlyMap<string, ApplyResult>> {
+    if (changes.length === 0) return new Map();
     const releaseLifecycleLock = acquireLifecycleLock("agent-models-sync-apply");
     const backendTimeoutMs = deps.applyTimeoutMs
       ?? (verification === "inference" ? 300_000 : 180_000);

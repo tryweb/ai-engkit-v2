@@ -17,6 +17,10 @@ type ProbeOptions = {
   status?: string;
   pgrep?: string;
   statusFails?: boolean;
+  hasV2?: number;
+  claimColumns?: number;
+  busyClaims?: number;
+  sqliteFails?: boolean;
 };
 
 function runProbe(options: ProbeOptions = {}): number {
@@ -25,6 +29,9 @@ function runProbe(options: ProbeOptions = {}): number {
   const home = join(root, "home");
   const bin = join(root, "bin");
   const registry = join(home, ".config/openchamber/managed-opencode");
+  const dataDir = join(home, ".local/share/opencode");
+  mkdirSync(join(dataDir), { recursive: true });
+  writeFileSync(join(dataDir, "opencode.db"), "");
   mkdirSync(bin, { recursive: true });
   mkdirSync(registry, { recursive: true });
   for (const [name, port] of Object.entries(options.registry ?? {})) {
@@ -69,6 +76,17 @@ esac
     sort: `#!/bin/sh\n/usr/bin/sort "$@"\n`,
     cut: `#!/bin/sh\n/usr/bin/cut "$@"\n`,
     base64: `#!/bin/sh\n/usr/bin/base64 "$@"\n`,
+    sqlite3: `#!/bin/sh
+${options.sqliteFails ? "exit 1" : ""}
+sql=""
+for arg in "$@"; do sql="$arg"; done
+case "$sql" in
+  *sqlite_master*) printf '%s\\n' '${options.hasV2 ?? 1}' ;;
+  *pragma_table_info*) printf '%s\\n' '${options.claimColumns ?? 2}' ;;
+  *time_suspended*) printf '%s\\n' '${options.busyClaims ?? 0}' ;;
+  *) exit 1 ;;
+esac
+`,
   };
   for (const [name, body] of Object.entries(scripts)) {
     const path = join(bin, name);
@@ -93,8 +111,21 @@ describe("OpenCode session idle probe shell behavior", () => {
     expect(runProbe({ registry: { "server.json": 4100 }, active: '{"data":{"s1":{}}}' })).toBe(1);
   });
 
-  test("returns 0 for an empty active-session map", () => {
+  test("returns 0 for an empty active-session map with no durable claim", () => {
     expect(runProbe({ registry: { "server.json": 4100 } })).toBe(0);
+  });
+
+  test("returns 1 when durable execution claims remain even if the active map is empty", () => {
+    expect(runProbe({ registry: { "server.json": 4100 }, busyClaims: 1 })).toBe(1);
+  });
+
+  test("fails closed when durable execution state is unreadable or has an unexpected schema", () => {
+    expect(runProbe({ registry: { "server.json": 4100 }, sqliteFails: true })).toBe(2);
+    expect(runProbe({ registry: { "server.json": 4100 }, claimColumns: 1 })).toBe(2);
+  });
+
+  test("skips the v2 durable claim check for a v1-only database", () => {
+    expect(runProbe({ registry: { "server.json": 4100 }, hasV2: 0, busyClaims: 1 })).toBe(0);
   });
 
   test("returns 2 for HTTP and response-shape failures", () => {

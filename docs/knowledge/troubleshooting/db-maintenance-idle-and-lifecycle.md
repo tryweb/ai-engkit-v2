@@ -10,13 +10,20 @@ session continuing to write while `/api/session/active` returned an empty map.
 
 - The admin process rejects overlapping maintenance, model apply, upgrade, and
   ai-dev restart operations. A conflict identifies the current operation; wait
-  for it to finish before retrying. This lock is process-local: another admin
-  process, startup reconciliation, host commands and direct Docker access do
-  not participate. Do not run these concurrently with maintenance.
+  for it to finish before retrying. Admin acquires a kernel `flock` on the
+  shared lifecycle file (`/opt/ai-engkit/admin-data/lifecycle/lifecycle.lock`,
+  mounted at `/opt/ai-engkit/lifecycle/lifecycle.lock` in ai-dev), which also
+  coordinates with host `upgrade-v2.sh` and ai-dev startup reconciliation
+  (`scripts/reconcile-agent-models.sh`) when a model change is applied. Direct
+  Docker commands, `Makefile.v2` targets, and `install-v2.sh` remain
+  cooperative: do not run them concurrently with maintenance.
 - Maintenance refuses to stop ai-dev if no OpenCode server can be reached or
   the idle signal is malformed. A reachable server with an empty active map
-  reports only what that server knows; it does **not** prove that an orphaned
-  or resumed session is idle.
+  reports only what that server knows, so the probe also checks the durable
+  OpenCode V2 execution claim in `session_v2` (`time_suspended` /
+  `resume_attempts`). This catches resumed/orphaned turns that survive a
+  process restart; a missing/unreadable claim schema fails closed. Older V1
+  databases without `session_v2` keep the API-only check.
 - Before stopping, maintenance additionally samples DB and WAL metadata for
   changes and rechecks the session signal. This reduces risk but is not a
   writer barrier: intermittent writes or a new prompt after the check may be

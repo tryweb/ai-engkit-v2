@@ -31,5 +31,6 @@ fix_perms "$HOME"/workspace
 fix_perms /opt/ai-engkit/.env
 fix_perms /opt/ai-engkit/compose.yml
 fix_perms /opt/ai-engkit/admin-data
+fix_perms /opt/ai-engkit/lifecycle
 fix_perms /opt/ai-engkit/backups
 echo

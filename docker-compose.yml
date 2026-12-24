@@ -30,6 +30,7 @@ services:
       - "${CHAMBER_V2_PORT:-8002}:3000"
     volumes:
       - ${WORKSPACE_PATH:-workspace-v2}:/home/devuser/workspace
+      - ./admin-data-v2/lifecycle:/opt/ai-engkit/lifecycle:rw
       - opencode-data-v2:/home/devuser/.local/share/opencode
       - lean-ctx-data-v2:/home/devuser/.local/share/lean-ctx
       - lean-ctx-state-v2:/home/devuser/.local/state/lean-ctx

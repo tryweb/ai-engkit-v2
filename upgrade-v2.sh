@@ -170,6 +170,43 @@ require_host() {
     ok "Running on the Docker host"
 }
 
+# --- Lifecycle lock ---------------------------------------------------------
+# Admin and ai-dev share ./admin-data-v2/lifecycle as /opt/ai-engkit/lifecycle;
+# Admin and startup reconciliation hold a kernel flock on lifecycle.lock there.
+# Take the same lock before any compose/file mutation so Admin operations and
+# this host script cannot overlap. The kernel releases it if the script dies.
+LIFECYCLE_LOCK_FILE=""
+release_lifecycle_lock() {
+    if [ -n "${LIFECYCLE_LOCK_FILE:-}" ]; then
+        rm -f "${LIFECYCLE_LOCK_FILE}.owner" 2>/dev/null || true
+        LIFECYCLE_LOCK_FILE=""
+    fi
+    exec 9<&- 2>/dev/null || true
+}
+
+acquire_lifecycle_lock() {
+    local lock_file="./${ADMIN_DATA_DIR}/lifecycle/lifecycle.lock" owner=""
+    command -v flock >/dev/null 2>&1 || fail "flock is required to serialize lifecycle operations"
+    mkdir -p "./${ADMIN_DATA_DIR}/lifecycle" 2>/dev/null || true
+    if [ ! -e "$lock_file" ]; then
+        ( umask 022; : > "$lock_file" ) 2>/dev/null || true
+    fi
+    [ -r "$lock_file" ] || fail "Cannot read lifecycle lock file: $lock_file (check ./${ADMIN_DATA_DIR}/lifecycle permissions)"
+    exec 9<"$lock_file" || fail "Cannot open lifecycle lock file: $lock_file"
+    if ! flock -n 9; then
+        if [ -r "${lock_file}.owner" ]; then
+            owner="$(cat "${lock_file}.owner" 2>/dev/null || true)"
+        fi
+        if [ -n "$owner" ]; then
+            fail "Lifecycle operation already in progress: $owner"
+        fi
+        fail "Lifecycle operation already in progress (host lifecycle lock)"
+    fi
+    LIFECYCLE_LOCK_FILE="$lock_file"
+    printf '{"operation":"upgrade-v2.sh","pid":%d,"startedAt":"%s"}\n' "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${lock_file}.owner" 2>/dev/null || true
+    trap release_lifecycle_lock EXIT
+}
+
 # File-level bind sources must be regular files on the Docker host. Docker
 # auto-creates a missing source as an empty directory, which makes ai-admin read
 # a directory at /opt/ai-engkit/.env and fail with EISDIR. Directory-level mounts
@@ -1052,6 +1089,7 @@ main() {
             echo -e "${BOLD}AI-EngKit — V2 line rollback${NC}"
             require_host
             self_update "$@"
+            acquire_lifecycle_lock
             check_system
             check_docker
             guard_line 0
@@ -1065,6 +1103,7 @@ main() {
     detect_overlay_configuration
     require_jq_for_overlay
     self_update "$@"
+    acquire_lifecycle_lock
     check_system
     check_docker
     guard_line

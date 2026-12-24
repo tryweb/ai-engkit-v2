@@ -40,6 +40,7 @@ services:
       - "${CHAMBER_V2DEV_PORT:-8003}:3000"
     volumes:
       - workspace-v2dev:/home/devuser/workspace
+      - lifecycle-v2dev:/opt/ai-engkit/lifecycle
       - opencode-data-v2dev:/home/devuser/.local/share/opencode
       - lean-ctx-data-v2dev:/home/devuser/.local/share/lean-ctx
       - lean-ctx-state-v2dev:/home/devuser/.local/state/lean-ctx
@@ -120,6 +121,7 @@ services:
       - "${ADMIN_V2DEV_PORT:-8083}:8080"
     volumes:
       - admin-data-v2dev:/opt/ai-engkit
+      - lifecycle-v2dev:/opt/ai-engkit/admin-data/lifecycle
       - ./admin-data-v2/upgrade-base.yml:/opt/ai-engkit/compose-upgrade-base.yml:rw
       - ./extensions:/opt/ai-engkit/extensions:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -133,6 +135,7 @@ services:
 
 volumes:
   admin-data-v2dev:
+  lifecycle-v2dev:
   workspace-v2dev:
   opencode-data-v2dev:
   lean-ctx-data-v2dev:

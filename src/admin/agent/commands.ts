@@ -577,13 +577,15 @@ async function readProjectOverviews(): Promise<ProjectReadResult> {
  *
  * Tries the v2 API first (opencode 2.x, web runtime): GET /api/session/active
  * returns {"data":{<id>:{"type":"running"},...}} listing only executing
- * sessions known to that server. An empty map does not rule out orphaned
- * sessions or activity owned by another server. Falls back to
- * the v1 /session/status busy/retry map (same source the v1 server's own
- * message-queue consumer uses). Verified against the running container: on
- * opencode 2.x the bare /session/status path returns the web UI fallback
- * page, and /api/session/status does not exist, so neither is a reliable
- * busy signal there.
+ * sessions known to that server. Because the map is process-local, an empty
+ * map is also checked against the durable OpenCode V2 execution claim in
+ * session_v2 (time_suspended / resume_attempts), which survives restarts and
+ * covers resumed or orphaned turns; an unavailable claim query fails closed.
+ * Falls back to the v1 /session/status busy/retry map (same source the v1
+ * server's own message-queue consumer uses). Verified against the running
+ * container: on opencode 2.x the bare /session/status path returns the web UI
+ * fallback page, and /api/session/status does not exist, so neither is a
+ * reliable busy signal there.
  *
  * Candidate ports come from the managed-opencode registry file plus the
  * live `opencode serve` process list, tried in turn: the registry file can
@@ -621,6 +623,7 @@ api_get() {
 # port must fall through to the live pgrep result instead of failing closed.
 # Only a 200 response is trusted; every candidate failing means unavailable.
 TRIED=""
+API_IDLE=0
 for PORT in $CANDIDATES; do
   [ -n "$PORT" ] || continue
   case " $TRIED " in
@@ -635,7 +638,8 @@ for PORT in $CANDIDATES; do
     BUSYCOUNT=$(printf '%s' "$V2ACTIVE" | jq -r 'if (.data | type) == "object" then (.data | length) else empty end' 2>/dev/null)
     [ -n "$BUSYCOUNT" ] || exit 2
     [ "$BUSYCOUNT" = "0" ] || exit 1
-    exit 0
+    API_IDLE=1
+    break
   fi
   # v1 API fallback: the /session/status map lists only busy/retry sessions.
   # Reject error envelopes (._tag) so a JSON error can never read as idle.
@@ -650,10 +654,27 @@ for PORT in $CANDIDATES; do
     BUSYCOUNT=$(echo "$STATUS" | jq -r 'if (type == "object" and ._tag == null) then ([to_entries[] | .value | select(.type == "busy" or .type == "retry")] | length) else empty end' 2>/dev/null) || exit 2
     [ -n "$BUSYCOUNT" ] || exit 2
     [ "$BUSYCOUNT" = "0" ] || exit 1
-    exit 0
+    API_IDLE=1
+    break
   fi
 done
-exit 2
+[ "$API_IDLE" = "1" ] || exit 2
+# The API only reports sessions owned by this server process. OpenCode V2
+# keeps the durable execution claim in session_v2 (time_suspended) across a
+# restart and resumes claimed turns, so check it before declaring idle.
+DB_PATH="$HOME/.local/share/opencode/opencode.db"
+if [ ! -f "$DB_PATH" ]; then
+  exit 2
+fi
+HAS_V2=$(sqlite3 -readonly -cmd '.timeout 5000' "$DB_PATH" "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='session_v2';" 2>/dev/null) || exit 2
+if [ "$HAS_V2" = "1" ]; then
+  CLAIM_COLUMNS=$(sqlite3 -readonly -cmd '.timeout 5000' "$DB_PATH" "SELECT COUNT(*) FROM pragma_table_info('session_v2') WHERE name IN ('time_suspended','resume_attempts');" 2>/dev/null) || exit 2
+  [ "$CLAIM_COLUMNS" = "2" ] || exit 2
+  BUSYCLAIMS=$(sqlite3 -readonly -cmd '.timeout 5000' "$DB_PATH" "SELECT COUNT(*) FROM session_v2 WHERE time_suspended IS NOT NULL OR resume_attempts <> 0;" 2>/dev/null) || exit 2
+  [ -n "$BUSYCLAIMS" ] || exit 2
+  [ "$BUSYCLAIMS" = "0" ] || exit 1
+fi
+exit 0
 `;
 
 export async function probeIdleViaOpenCodeServer(): Promise<boolean | null> {
