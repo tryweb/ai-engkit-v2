@@ -169,6 +169,13 @@ The OpenChamber `1.19.0 → 1.20.0` upgrade was validated with:
   Chromium/pw-mcp); `test/test-v2-admin-integration.sh` 11/11 pass.
 - CLI guard seam in the live container returned `{"success":false,"exitCode":1}`
   (image-managed refusal); `openchamber --version` 2.12.0, `bun --version` 1.5.0.
+- OpenChamber 2.12.0 nests `7zip-bin` under `@openchamber/web/node_modules`
+  instead of hoisting it to the Bun global root; the old exact-path Windows
+  cleanup left `win/{x64,ia32,arm64}/7za.exe` in the image, and CI `scan-v2`
+  failed with 14 new High 7-Zip findings. The Dockerfile now removes every
+  `7zip-bin` directory in both global-install layers (the package is imported
+  only by Windows `.bz2` model extraction), and `test-v2.sh` cell1 asserts none
+  remain.
 - Settings summary survived `docker restart ai-engkit-v2dev` unchanged:
   `defaultModel=opencode/big-pickle`, `showOpenCodeUpdateNotifications=false`,
   2 projects / 2 unique IDs / 2 unique paths before and after.

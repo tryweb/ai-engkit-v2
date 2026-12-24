@@ -164,10 +164,12 @@ RUN rm -rf ~/.bun/install/cache && \
     bun install -g @openchamber/web@${OPENCHAMBER_VERSION} --trust && \
     bun install -g @fission-ai/openspec@${OPENSPEC_VERSION} --trust && \
     bun install -g @code-yeongyu/comment-checker --trust && \
-    # OpenChamber's 7zip-bin is only used by its Windows model extractor;
-    # discard bundled PE executables from this Linux image (Grype scans them).
-    rm -rf ~/.bun/install/global/node_modules/7zip-bin/win && \
-    test ! -e ~/.bun/install/global/node_modules/7zip-bin/win && \
+    # OpenChamber's 7zip-bin is only imported on Windows (.bz2 model
+    # extraction); a Linux image never uses it. 2.12.0 nests 7zip-bin under
+    # @openchamber/web/node_modules instead of hoisting it, so remove every
+    # copy rather than one fixed path (Grype scans the bundled binaries).
+    find ~/.bun/install/global/node_modules -type d -name 7zip-bin -prune -exec rm -rf {} + && \
+    test -z "$(find ~/.bun/install/global/node_modules -type d -name 7zip-bin -print -quit)" && \
     # Remove @opencode cross-platform stubs in THIS layer so they are never
     # committed to it (~258M each; runtime uses cli/bin/opencode.exe only).
     # Not sufficient alone: the later playwright-layer `bun install -g`
@@ -267,7 +269,8 @@ RUN set -eu; \
 RUN bun install -g playwright@${PLAYWRIGHT_VERSION} @playwright/mcp@${PLAYWRIGHT_MCP_VERSION} && \
     rm -rf ~/.bun/install/cache && \
     # Last `bun install -g` in the build: now remove the @opencode
-    # cross-platform stub packages that every global install restores.
+    # cross-platform stub packages that every global install restores, plus
+    # any 7zip-bin copy a re-resolve restored (see the global-install layer).
     # @opencode/cli's postinstall.mjs already baked the selected linux/amd64
     # glibc binary into @opencode/cli/bin/opencode.exe; the baseline/musl
     # siblings (~258M each) are never referenced at runtime. Both layouts are
@@ -285,7 +288,9 @@ RUN bun install -g playwright@${PLAYWRIGHT_VERSION} @playwright/mcp@${PLAYWRIGHT
     test ! -e ~/.bun/install/global/node_modules/@opencode/cli-linux-x64-baseline-musl && \
     test ! -e ~/.bun/install/global/node_modules/@opencode/cli-linux-x64-musl && \
     KEPT_INODE="$(stat -c %i ~/.bun/install/global/node_modules/@opencode/cli/bin/opencode.exe)" && \
-    test -z "$(find ~/.bun/install/global/node_modules/@opencode -type f -size +100M ! -inum "$KEPT_INODE" -print -quit)"
+    test -z "$(find ~/.bun/install/global/node_modules/@opencode -type f -size +100M ! -inum "$KEPT_INODE" -print -quit)" && \
+    find ~/.bun/install/global/node_modules -type d -name 7zip-bin -prune -exec rm -rf {} + && \
+    test -z "$(find ~/.bun/install/global/node_modules -type d -name 7zip-bin -print -quit)"
 
 # pw-mcp: 動態解析 Playwright bundled Chromium 路徑並啟動 @playwright/mcp。
 # 用 wrapper 是因為 bundled browser 的 revision 目錄（chromium-<rev>）會隨 Playwright 版本變動，

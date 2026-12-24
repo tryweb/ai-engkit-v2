@@ -9,6 +9,7 @@
 
 ### Fixed
 - Guard Admin lifecycle and database maintenance: coordinate lifecycle across processes and durable execution claims, report idle blockers, clean unused backups, run DB backups as the admin user, and use portable `df` for free-space checks.
+- Remove every nested `7zip-bin` copy from the Linux image so OpenChamber 2.12.0's Windows-only 7-Zip binaries no longer trip the new-CVE scan gate.
 
 ## [2.2.10] - 2026-12-24
 
