@@ -1,4 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
+import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   DEFAULT_BACKUP_DIR,
   BACKUP_CONTAINER_ROOT,
@@ -52,26 +55,96 @@ describe("blocker: backup path persistent and DooD-safe", () => {
     expect(await defaultResolveHostBackupPath("/opt/ai-engkit/other", getBindSource)).toBeNull();
   });
 
-  test("defaultCreateBackup passes the host path to the Docker daemon", async () => {
+  test("defaultCreateBackup pre-creates its directory and runs the helper as the admin user", async () => {
+    const root = mkdtempSync(join(tmpdir(), "db-backup-"));
+    const backupPath = join(root, "maintenance-1");
     let command = "";
-    const result = await defaultCreateBackup(
-      `${BACKUP_CONTAINER_ROOT}/db-maintenance/maintenance-1`,
-      "/fake/opencode.db",
-      {
+    try {
+      const result = await defaultCreateBackup(backupPath, "/fake/opencode.db", {
         resolveDataVolumeFn: async () => "opencode-data",
         resolveHostBackupPathFn: async () => "/host/backups/db-maintenance/maintenance-1",
         dockerCommandFn: async (subcommand) => {
+          if (subcommand.startsWith("inspect ")) {
+            return {
+              stdout: `sha256:${"a".repeat(64)}`,
+              stderr: "",
+              exitCode: 0,
+            };
+          }
           command = subcommand;
           return okExec();
         },
-      },
-    );
-    expect(result.exitCode).toBe(0);
-    expect(command).toContain("'/host/backups/db-maintenance/maintenance-1:/dst'");
-    expect(command).not.toContain(`${BACKUP_CONTAINER_ROOT}/db-maintenance/maintenance-1:/dst`);
-    // WAL-safe: must use sqlite3 .backup (merges WAL), never raw cat of the main file
-    expect(command).toContain(".backup");
-    expect(command).not.toContain("cat /src/opencode.db");
+      });
+      expect(result.exitCode).toBe(0);
+      expect(statSync(backupPath).isDirectory()).toBe(true);
+      expect(command).toContain(`--user ${process.getuid()}:${process.getgid()}`);
+      expect(command).toContain("--entrypoint /bin/sh");
+      expect(command).toContain("'/host/backups/db-maintenance/maintenance-1:/dst'");
+      expect(command).not.toContain(`${BACKUP_CONTAINER_ROOT}/db-maintenance/maintenance-1:/dst`);
+      // WAL-safe: must use sqlite3 .backup (merges WAL), never raw cat of the main file
+      expect(command).toContain(".backup");
+      expect(command).not.toContain("cat /src/opencode.db");
+      // No package install: the admin image already provides sqlite3/gzip.
+      expect(command).not.toContain("apk add");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("defaultCreateBackup fails closed when the helper image cannot be resolved", async () => {
+    const root = mkdtempSync(join(tmpdir(), "db-backup-"));
+    let runCalls = 0;
+    try {
+      const result = await defaultCreateBackup(
+        join(root, "maintenance-1"),
+        "/fake/opencode.db",
+        {
+          resolveDataVolumeFn: async () => "opencode-data",
+          resolveHostBackupPathFn: async () => "/host/backups/db-maintenance/maintenance-1",
+          dockerCommandFn: async (subcommand) => {
+            if (subcommand.startsWith("inspect ")) {
+              return { stdout: "not-an-image", stderr: "", exitCode: 0 };
+            }
+            runCalls += 1;
+            return okExec();
+          },
+        },
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("Cannot resolve admin helper image");
+      expect(runCalls).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("defaultCreateBackup fails closed when the backup directory cannot be created", async () => {
+    const root = mkdtempSync(join(tmpdir(), "db-backup-"));
+    try {
+      const blocker = join(root, "not-a-directory");
+      writeFileSync(blocker, "x");
+      let runCalls = 0;
+      const result = await defaultCreateBackup(
+        join(blocker, "maintenance-1"),
+        "/fake/opencode.db",
+        {
+          resolveDataVolumeFn: async () => "opencode-data",
+          resolveHostBackupPathFn: async () => "/host/backups/db-maintenance/maintenance-1",
+          dockerCommandFn: async (subcommand) => {
+            if (subcommand.startsWith("inspect ")) {
+              return { stdout: `sha256:${"a".repeat(64)}`, stderr: "", exitCode: 0 };
+            }
+            runCalls += 1;
+            return okExec();
+          },
+        },
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("Cannot create backup directory");
+      expect(runCalls).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test("defaultVerifyBackup passes the host path to the Docker daemon", async () => {

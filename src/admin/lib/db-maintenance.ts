@@ -233,21 +233,28 @@ export async function defaultGetFreeSpace(
   return null;
 }
 
+async function resolveAdminImageId(dockerFn: typeof dockerCommand = dockerCommand): Promise<string> {
+  const selfRef = await getSelfContainerRef();
+  const inspected = await dockerFn(`inspect --format='{{.Image}}' ${selfRef}`, 10_000);
+  const candidate = inspected.stdout.trim();
+  if (inspected.exitCode !== 0 || !/^sha256:[a-f0-9]{64}$/.test(candidate)) {
+    throw new Error("Unable to resolve admin container image ID for helper");
+  }
+  return candidate;
+}
+
+function currentProcessOwnership(): string {
+  const uid = typeof process.getuid === "function" ? process.getuid() : 0;
+  const gid = typeof process.getgid === "function" ? process.getgid() : 0;
+  return `${uid}:${gid}`;
+}
+
 async function defaultGetWalMtime(dbPath: string, volume?: string, imageId?: string): Promise<string | null> {
   // Use the named volume read-only so this works both before and after
   // ai-dev is stopped. `null` means the WAL is explicitly absent; execution
   // or parsing failures throw and are handled as unsafe by the caller.
   const resolvedVolume = volume ?? await resolveDataVolume();
-  let resolvedImage = imageId;
-  if (resolvedImage === undefined) {
-    const selfRef = await getSelfContainerRef();
-    const inspected = await dockerCommand(`inspect --format='{{.Image}}' ${selfRef}`, 10_000);
-    const candidate = inspected.stdout.trim();
-    if (inspected.exitCode !== 0 || !/^sha256:[a-f0-9]{64}$/.test(candidate)) {
-      throw new Error("Unable to resolve admin container image ID for WAL stat helper");
-    }
-    resolvedImage = candidate;
-  }
+  const resolvedImage = imageId ?? await resolveAdminImageId();
   const file = safeDbFilename(dbPath);
   const result = await dockerCommand(
     `run --rm --user 0:0 -v ${resolvedVolume}:/data:ro --entrypoint /bin/sh ${resolvedImage} -c 'if [ -e /data/${file}-wal ]; then stat --format="%s %y" /data/${file}-wal; else echo MISSING; fi'`,
@@ -383,9 +390,28 @@ export async function defaultCreateBackup(
     const msg = error instanceof Error ? error.message : String(error);
     return { stdout: "", stderr: `Cannot determine data volume for backup: ${msg}`, exitCode: 1 };
   }
+  const dockerFn = overrides.dockerCommandFn ?? dockerCommand;
+  let imageId: string;
+  try {
+    imageId = await resolveAdminImageId(dockerFn);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    return { stdout: "", stderr: `Cannot resolve admin helper image for backup: ${msg}`, exitCode: 1 };
+  }
+  // Create the host-visible directory as the admin user before the helper runs.
+  // Docker would otherwise auto-create the bind source as root, and the helper
+  // (also non-root) must own the directory to write the backup and let the
+  // retention prune delete it later.
+  try {
+    mkdirSync(backupPath, { recursive: true, mode: 0o755 });
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    return { stdout: "", stderr: `Cannot create backup directory ${JSON.stringify(backupPath)}: ${msg}`, exitCode: 1 };
+  }
   const file = safeDbFilename(dbPath);
-  const result = await (overrides.dockerCommandFn ?? dockerCommand)(
-    `run --rm -v ${volume}:/src:ro -v ${shellQuote(`${hostBackupPath}:/dst`)} alpine sh -c 'apk add --no-cache sqlite > /dev/null 2>&1 && sqlite3 /src/${file} ".backup /tmp/opencode.db" && gzip -6 -c /tmp/opencode.db > /dst/opencode.db.gz'`,
+  const ownership = currentProcessOwnership();
+  const result = await dockerFn(
+    `run --rm --user ${ownership} --entrypoint /bin/sh -v ${volume}:/src:ro -v ${shellQuote(`${hostBackupPath}:/dst`)} ${imageId} -c 'sqlite3 /src/${file} ".backup /tmp/opencode.db" && gzip -6 -c /tmp/opencode.db > /dst/opencode.db.gz'`,
     120_000,
   );
   return result;
@@ -602,15 +628,7 @@ async function runMaintenanceLocked(
     // Resolve while the admin and ai-dev containers are available, then reuse
     // these IDs after stop; no image pull or running-container lookup is needed.
     resolvedWalVolume ??= await resolveDataVolume();
-    if (resolvedHelperImage === undefined) {
-      const selfRef = await getSelfContainerRef();
-      const inspected = await dockerCommand(`inspect --format='{{.Image}}' ${selfRef}`, 10_000);
-      const imageId = inspected.stdout.trim();
-      if (inspected.exitCode !== 0 || !/^sha256:[a-f0-9]{64}$/.test(imageId)) {
-        throw new Error("Unable to resolve admin container image ID for WAL stat helper");
-      }
-      resolvedHelperImage = imageId;
-    }
+    resolvedHelperImage ??= await resolveAdminImageId();
   };
   const getWalMtime = deps.getWalMtime ?? (async () => {
     await prepareWalReader();
