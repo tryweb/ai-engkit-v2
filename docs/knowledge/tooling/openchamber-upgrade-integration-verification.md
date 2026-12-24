@@ -147,6 +147,32 @@ The OpenChamber `1.19.0 → 1.20.0` upgrade was validated with:
   count/IDs/paths. Fresh-install volumes have no `settings.json` until
   first setup — the restart-stability comparison needs a seeded file.
 
+## Evidence (2026-12-24, 2.11.2 → 2.12.0)
+
+- Derived pins: `OPENCHAMBER_VERSION` `2.11.2 → 2.12.0`; the release's
+  `packageManager` moved Bun to `bun@1.5.0`, so the derived `BUN_VERSION` moved
+  `1.4.5 → 1.5.0` (`check-versions.sh outdated` clean afterward).
+  `OPENCODE_CLI_VERSION` stayed `2.6.7`, matching the release's
+  `@opencode/client`/`@opencode/schema` 2.6.7 and `engines.opencode >=2.2.4`.
+- Guard anchors verified against the published `@openchamber/web@2.12.0`
+  tarball (sha256 `408f39b95cf0656a86bcff203b22f3f40240ccd17106291a48b0556f465ab4ab`):
+  `classify` = apply ×3, all unique; `routes.js` byte-identical to 2.11.2,
+  `package-manager.js` and `openchamber-routes.js` drift outside the anchors.
+  Registered `"2.12.0": PATCHES_V2_8_0`; harness 28 passed incl. published
+  package run and second-run byte identity.
+- Bun 1.5.0 resume semantics exposed two fragile fake-timer assertions in
+  `agent/client.test.ts`: one `await Promise.resolve()` no longer drained the
+  heartbeat status chain to `socket.send`. Replaced with a bounded
+  `flushMicrotasks()` drain; no production code changed.
+- Final image (`80c8279b71f0`): image unit suite **1571 pass, 9 skip, 0 fail**
+  and Admin typecheck pass; `test/test-v2.sh` exit 0 (cells 1–3, incl. headless
+  Chromium/pw-mcp); `test/test-v2-admin-integration.sh` 11/11 pass.
+- CLI guard seam in the live container returned `{"success":false,"exitCode":1}`
+  (image-managed refusal); `openchamber --version` 2.12.0, `bun --version` 1.5.0.
+- Settings summary survived `docker restart ai-engkit-v2dev` unchanged:
+  `defaultModel=opencode/big-pickle`, `showOpenCodeUpdateNotifications=false`,
+  2 projects / 2 unique IDs / 2 unique paths before and after.
+
 ## Related Files
 
 - `Dockerfile`

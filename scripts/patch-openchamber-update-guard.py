@@ -536,6 +536,20 @@ VERSION_PATCHES: dict[str, tuple[Patch, ...]] = {
     # OpenCode 2.6.6 (@opencode/client and @opencode/schema 2.6.6) and
     # requires OpenCode >=2.2.4.
     "2.11.2": PATCHES_V2_8_0,
+    # 2.12.0 keeps the v2.8 source shape: all three anchors unique, all
+    # classify as apply (verified against the published
+    # @openchamber/web@2.12.0 tarball, sha256
+    # 408f39b95cf0656a86bcff203b22f3f40240ccd17106291a48b0556f465ab4ab
+    # with the module's own check_version/classify). The guarded file
+    # routes.js is byte-identical to 2.11.2; package-manager.js differs only
+    # in registry error propagation outside the executeUpdate anchor;
+    # openchamber-routes.js adds supervisor/systemd/container update checks
+    # outside the registerOpenChamberRoutes anchor. Update/upgrade route
+    # endpoint sets identical to 2.11.2; CLI still funnels through the guarded
+    # executeUpdate. 2.12.0 bundles OpenCode 2.6.7
+    # (@opencode/client and @opencode/schema 2.6.7) and requires OpenCode
+    # >=2.2.4.
+    "2.12.0": PATCHES_V2_8_0,
 }
 
 

@@ -116,6 +116,14 @@ function envelopeAt(socket: FakeWebSocket, index: number): Envelope {
   return env;
 }
 
+// Bun 1.5 resumes each awaited layer on its own microtask turn, so one
+// Promise.resolve() is not enough for the heartbeat's async status chain to
+// reach socket.send(). Drain a bounded number of turns for the fake-timer
+// tests.
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+}
+
 function makeRuntime(
   logs: string[],
   handled: Envelope[] = [],
@@ -286,7 +294,7 @@ describe("agent WebSocket runtime", () => {
 
     socket.message(buildHelloAck(envelopeAt(socket, 0).id));
     jest.advanceTimersByTime(50);
-    await Promise.resolve();
+    await flushMicrotasks();
 
     expect(envelopeAt(socket, 1)).toMatchObject({
       type: MESSAGE_TYPES.heartbeat,
@@ -302,7 +310,7 @@ describe("agent WebSocket runtime", () => {
     socket.open();
     socket.message(buildHelloAck(envelopeAt(socket, 0).id));
     jest.advanceTimersByTime(50);
-    await Promise.resolve();
+    await flushMicrotasks();
     const heartbeat = envelopeAt(socket, 1);
     const acknowledgement = createEnvelope(MESSAGE_TYPES.ack, {});
     const correlated = { ...acknowledgement, id: heartbeat.id };
@@ -433,14 +441,14 @@ describe("agent WebSocket runtime", () => {
     socket.open();
     socket.message(buildHelloAck(envelopeAt(socket, 0).id));
     jest.advanceTimersByTime(50);
-    await Promise.resolve();
+    await flushMicrotasks();
     const sentBeforeStop = socket.sent.length;
     socket.closeFromCenter();
 
     runtime.stop();
     runtime.stop();
     jest.advanceTimersByTime(10_000);
-    await Promise.resolve();
+    await flushMicrotasks();
 
     expect(FakeWebSocket.instances).toHaveLength(1);
     expect(socket.sent).toHaveLength(sentBeforeStop);
