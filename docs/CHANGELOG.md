@@ -1,6 +1,15 @@
 ## [Unreleased]
 
 
+## [2.2.10] - 2026-12-24
+
+### Added
+- Bump glab 1.140.0 → 1.141.0, lean-ctx 3.12.26 → 3.12.27, openspec 2.4.1 → 2.4.2
+
+### Changed
+- Upgrade GitLab CLI from 1.140.0 to 1.141.0.
+- Upgrade lean-ctx from 3.12.26 to 3.12.27.
+
 ## [2.2.9] - 2026-12-22
 
 ### Added
@@ -3026,7 +3035,8 @@
 
 ## Format
 
-[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.9...HEAD
+[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.10...HEAD
+[2.2.10]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.9...v2.2.10
 [2.2.9]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.8...v2.2.9
 [2.2.8]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.7...v2.2.8
 [2.2.7]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.6...v2.2.7
