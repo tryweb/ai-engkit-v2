@@ -1,6 +1,15 @@
 ## [Unreleased]
 
 
+## [2.2.11] - 2026-12-24
+
+### Changed
+- Bump OpenChamber 2.11.2 → 2.12.0 and derived Bun 1.4.5 → 1.5.0; register 2.12.0 update-guard anchors and adapt Admin tests for Bun 1.5.0 microtask timing.
+- Isolate lifecycle locks per parallel test worker and expand lifecycle config/probe test coverage.
+
+### Fixed
+- Guard Admin lifecycle and database maintenance: coordinate lifecycle across processes and durable execution claims, report idle blockers, clean unused backups, run DB backups as the admin user, and use portable `df` for free-space checks.
+
 ## [2.2.10] - 2026-12-24
 
 ### Added
@@ -3035,7 +3044,8 @@
 
 ## Format
 
-[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.10...HEAD
+[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.11...HEAD
+[2.2.11]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.10...v2.2.11
 [2.2.10]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.9...v2.2.10
 [2.2.9]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.8...v2.2.9
 [2.2.8]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.7...v2.2.8
