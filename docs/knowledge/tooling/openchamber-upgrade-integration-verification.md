@@ -180,6 +180,36 @@ The OpenChamber `1.19.0 → 1.20.0` upgrade was validated with:
   `defaultModel=opencode/big-pickle`, `showOpenCodeUpdateNotifications=false`,
   2 projects / 2 unique IDs / 2 unique paths before and after.
 
+## Evidence (2026-12-27, 2.12.0 → 2.12.1 + lean-ctx 3.12.27 → 3.12.29)
+
+- Derived pins: `OPENCHAMBER_VERSION` `2.12.0 → 2.12.1`; the release's
+  `packageManager` stayed `bun@1.5.0`, so `BUN_VERSION` remained `1.5.0`.
+  `LEANCTX_VERSION` `3.12.27 → 3.12.29`. `OPENCODE_CLI_VERSION` stayed
+  `2.6.7`, matching the release's `@opencode/client`/`@opencode/schema`
+  2.6.7 and `engines.opencode >=2.2.4`; `check-versions.sh outdated` exited 0
+  afterward.
+- Guard anchors verified against the published `@openchamber/web@2.12.1`
+  tarball (sha256 `f26bd5669f865740a8dbd23a0b545d07af0472480b0805c7df20ff3fece383aa`):
+  `classify` = apply ×3, all unique. All three guarded files drifted outside
+  the anchors: `openchamber-routes.js` gained models.dev selection filtering
+  and simplified `/api/zen/models` error handling; `package-manager.js`
+  refactored package-manager detection into a worker probe and dropped null
+  checks; `routes.js` shares `compareVersions` from `version-order.js`.
+  Update/upgrade route endpoint sets identical to 2.12.0. Registered
+  `"2.12.1": PATCHES_V2_8_0`; harness 28 passed incl. published package run
+  and second-run byte identity.
+- Final image (`a2d81452b24e`): `openchamber --version` 2.12.1,
+  `lean-ctx --version` 3.12.29, `bun --version` 1.5.0, `opencode --version`
+  2.6.7. CLI guard seam returned `{"success":false,"exitCode":1}`
+  (image-managed refusal).
+- `bun test --isolate src/`: **1595 pass, 10 skip, 0 fail** across 113 files;
+  `test/test-v2.sh` exit 0 (cells 1–3); `test/test-v2-admin-integration.sh`
+  11/11 pass.
+- Settings summary survived `docker restart ai-engkit-v2dev` unchanged:
+  `defaultModel=opencode/big-pickle`, `showOpenCodeUpdateNotifications=false`,
+  2 projects / 2 unique IDs / 2 unique paths before and after.
+- Deferred vulnerability register Active section is empty; no rows resolved.
+
 ## Related Files
 
 - `Dockerfile`

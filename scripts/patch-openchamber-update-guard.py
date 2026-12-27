@@ -550,6 +550,20 @@ VERSION_PATCHES: dict[str, tuple[Patch, ...]] = {
     # (@opencode/client and @opencode/schema 2.6.7) and requires OpenCode
     # >=2.2.4.
     "2.12.0": PATCHES_V2_8_0,
+    # 2.12.1 keeps the v2.8 source shape: all three anchors unique, all
+    # classify as apply (verified against the published
+    # @openchamber/web@2.12.1 tarball, sha256
+    # f26bd5669f865740a8dbd23a0b545d07af0472480b0805c7df20ff3fece383aa
+    # with the module's own check_version/classify). All three guarded files
+    # changed outside the anchors: openchamber-routes.js adds models.dev
+    # selection filtering and simplified /api/zen/models error handling;
+    # package-manager.js refactors package-manager detection into a worker
+    # probe and removes null checks; routes.js shares compareVersions from
+    # version-order.js. Update/upgrade route endpoint sets identical to
+    # 2.12.0; CLI still funnels through the guarded executeUpdate. 2.12.1
+    # bundles OpenCode 2.6.7 (@opencode/client and @opencode/schema 2.6.7)
+    # and requires OpenCode >=2.2.4.
+    "2.12.1": PATCHES_V2_8_0,
 }
 
 
