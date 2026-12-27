@@ -1,6 +1,18 @@
 ## [Unreleased]
 
 
+## [2.2.12] - 2026-12-27
+
+### Added
+- Bump OpenChamber 2.12.0 → 2.12.1, lean-ctx 3.12.27 → 3.12.29
+
+### Documentation
+- Capture nested 7zip-bin layout pitfall
+
+### Changed
+- Upgrade OpenChamber from 2.12.0 to 2.12.1.
+- Upgrade lean-ctx from 3.12.27 to 3.12.29.
+
 ## [2.2.11] - 2026-12-24
 
 ### Changed
@@ -3045,7 +3057,8 @@
 
 ## Format
 
-[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.11...HEAD
+[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.12...HEAD
+[2.2.12]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.11...v2.2.12
 [2.2.11]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.10...v2.2.11
 [2.2.10]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.9...v2.2.10
 [2.2.9]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.8...v2.2.9
