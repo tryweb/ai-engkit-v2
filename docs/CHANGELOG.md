@@ -9,6 +9,9 @@
 ### Documentation
 - Capture nested 7zip-bin layout pitfall
 
+### Fixed
+- Fail closed when Homebrew or Bun installer downloads fail, so a transient HTTP 503 no longer produces a brew-less image that crash-loops at container startup.
+
 ### Changed
 - Upgrade OpenChamber from 2.12.0 to 2.12.1.
 - Upgrade lean-ctx from 3.12.27 to 3.12.29.
