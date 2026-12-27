@@ -19,7 +19,12 @@ Keep Bun pinned to an exact installer tag in `Dockerfile`:
 
 ```dockerfile
 ARG BUN_VERSION=1.3.14
-RUN curl -fsSL https://bun.sh/install | bash -s "bun-v${BUN_VERSION}"
+RUN curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors \
+        https://bun.sh/install \
+        -o /tmp/bun-install.sh && \
+    bash /tmp/bun-install.sh "bun-v${BUN_VERSION}" && \
+    rm -f /tmp/bun-install.sh && \
+    test -x /home/${USERNAME}/.bun/bin/bun
 ```
 
 Update the pin deliberately through the version-management workflow, followed

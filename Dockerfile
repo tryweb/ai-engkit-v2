@@ -113,7 +113,15 @@ RUN userdel -r ubuntu 2>/dev/null || true && \
 USER ${USERNAME}
 
 # ── Homebrew ───────────────────────────────────────────
-RUN curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh | bash
+# Download to a file and verify the executable: a `curl ... | bash` pipeline
+# returns bash's exit status, so a transient fetch failure (e.g. HTTP 503)
+# leaves a brew-less image and only fails later in entrypoint.d/01-install-packages.sh.
+RUN curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors \
+        https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh \
+        -o /tmp/homebrew-install.sh && \
+    bash /tmp/homebrew-install.sh && \
+    rm -f /tmp/homebrew-install.sh && \
+    test -x /home/linuxbrew/.linuxbrew/bin/brew
 
 ENV HOMEBREW_PREFIX=/home/linuxbrew/.linuxbrew
 ENV HOMEBREW_CELLAR=/home/linuxbrew/.linuxbrew/Cellar
@@ -131,7 +139,14 @@ RUN curl -fsSL "https://github.com/artempyanykh/marksman/releases/download/${MAR
     rm /tmp/marksman
 
 # ── Bun ────────────────────────────────────────────────
-RUN curl -fsSL https://bun.sh/install | bash -s "bun-v${BUN_VERSION}"
+# Same fail-closed download as Homebrew: piping curl into bash masks a failed
+# installer fetch behind bash's empty-input exit 0.
+RUN curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors \
+        https://bun.sh/install \
+        -o /tmp/bun-install.sh && \
+    bash /tmp/bun-install.sh "bun-v${BUN_VERSION}" && \
+    rm -f /tmp/bun-install.sh && \
+    test -x /home/${USERNAME}/.bun/bin/bun
 ENV PATH=/home/${USERNAME}/.bun/bin:${PATH}
 
 # ── CodeGraph 知識圖譜工具 ────────────────────────────
@@ -192,11 +207,15 @@ RUN OPENCHAMBER_PACKAGE_DIR=/home/${USERNAME}/.bun/install/global/node_modules/@
 # Fail the build loudly if the installed CLIs do not match the requested pins
 # (a wrong-track install must never ship silently).
 RUN set -eu; \
-    echo "gate: OPENCODE_CLI_VERSION=${OPENCODE_CLI_VERSION:-} OPENCHAMBER_VERSION=${OPENCHAMBER_VERSION:-}"; \
+    echo "gate: OPENCODE_CLI_VERSION=${OPENCODE_CLI_VERSION:-} OPENCHAMBER_VERSION=${OPENCHAMBER_VERSION:-} BUN_VERSION=${BUN_VERSION:-}"; \
     echo "gate: opencode=$(opencode --version 2>&1 | head -1)"; \
     echo "gate: openchamber=$(openchamber --version 2>&1 | head -1)"; \
+    echo "gate: bun=$(bun --version 2>&1 | head -1)"; \
+    echo "gate: brew=$(brew --version 2>&1 | head -1)"; \
     opencode --version | grep -q "2\."; \
-    test "$(openchamber --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)" = "${OPENCHAMBER_VERSION}"
+    test "$(openchamber --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)" = "${OPENCHAMBER_VERSION}"; \
+    test "$(bun --version 2>/dev/null)" = "${BUN_VERSION}"; \
+    brew --version >/dev/null
 
 # OpenChamber ships PNG/SVG favicons but browsers also request /favicon.ico.
 # Wrap the existing PNG in an ICO container so the request is served locally
