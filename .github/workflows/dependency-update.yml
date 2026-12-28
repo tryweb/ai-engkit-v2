@@ -567,14 +567,6 @@ jobs:
             ai-dev:
               image: ai-engkit:updated
               container_name: ci-test
-              volumes:
-                - workspace-dev:/home/devuser/workspace
-                - opencode-data-dev:/home/devuser/.local/share/opencode
-                - opencode-config-dev:/home/devuser/.config/opencode
-                - openchamber-data-dev:/home/devuser/.config/openchamber
-                - ssh-keys-dev:/home/devuser/.ssh
-                - git-config-dev:/home/devuser/.config/git
-                - /var/run/docker.sock:/var/run/docker.sock
             ai-admin:
               image: ai-engkit:updated
           EOF
