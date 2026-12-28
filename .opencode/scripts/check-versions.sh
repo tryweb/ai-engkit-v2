@@ -2,21 +2,36 @@
 # check-versions.sh — Compare Dockerfile pinned ARGs against latest upstream releases.
 #
 # Usage:
-#   check-versions.sh [check|outdated|json] [--latest] [--apt] [--snapshot] [DOCKERFILE]
+#   check-versions.sh [check|outdated|json] [--latest] [--apt] [--snapshot] [--ci] [DOCKERFILE]
 #
 # Subcommands:
 #   check     (default) full table with status per pin
 #   outdated  only show pins with newer upstream (exit 1 if any)
-#   json      machine-readable JSON output
+#   json      machine-readable JSON output (pin map keyed by ARG name; each row
+#             carries pinned, latest, update, source, status)
 #
-# Flags (only affect check output):
+# Flags:
 #   --latest    include latest-tracked npm packages (codegraph, openspec)
 #   --apt       check ubuntu:24.04 base image APT updates (requires docker)
 #   --snapshot  diff against version-snapshot.json (saved with --snapshot-save)
 #   --all       enable --latest + --apt + --snapshot
 #   --snapshot-save  write version-snapshot.json after check
+#   --ci        with `json`: emit the CI payload
+#               {pins, apt_upgradable, apt_summary, snapshot} used by
+#               .github/workflows/dependency-update.yml
 #
-# Sources (kept in sync with .github/workflows/dependency-update.yml):
+# Env:
+#   CHECK_V2_LINE=1             V2 effective-pin mode (no OMO pin)
+#   CHECK_BUN_FROM_CANDIDATE=1  derive BUN_VERSION from the candidate (latest)
+#                               OpenChamber tag instead of the pinned tag
+#
+# `update` is the Dockerfile/build-arg-ready value (e.g. v-prefixed for
+# GIT_GRAPH_VERSION); `latest` is the bare comparison value.
+#
+# `.github/workflows/dependency-update.yml` consumes this script's `json --ci`
+# output; this file is the single source of truth for pins and upstream sources.
+#
+# Sources:
 #   DOCKER_VERSION         → github:docker/docker             (strip "docker-" prefix)
 #   COMPOSE_VERSION        → github:docker/compose
 #   BUILDX_VERSION         → github:docker/buildx
@@ -102,6 +117,7 @@ DO_LATEST=false
 DO_APT=false
 DO_SNAPSHOT=false
 DO_SNAPSHOT_SAVE=false
+DO_CI=false
 SNAPSHOT_FILE="${CHECK_VERSIONS_SNAPSHOT:-version-snapshot.json}"
 
 die()  { echo "ERROR: $*" >&2; exit 1; }
@@ -168,9 +184,11 @@ get_gitlab_latest() {
 # package.json from github.com/openchamber/openchamber at that git tag, trying
 # the bare tag first and the "v"-prefixed tag as fallback. Strict semver only;
 # any fetch/parse/validation failure yields "unknown" (reported check_failed).
-get_bun_required() {
-    local oc_version
-    oc_version="$(effective_pinned OPENCHAMBER_VERSION)" || true
+get_bun_required() { # $1 = optional OpenChamber tag (defaults to the pinned pin)
+    local oc_version="${1:-}"
+    if [[ -z "$oc_version" ]]; then
+        oc_version="$(effective_pinned OPENCHAMBER_VERSION)" || true
+    fi
     [[ -z "$oc_version" ]] && { echo "unknown"; return 0; }
     local base="https://raw.githubusercontent.com/openchamber/openchamber"
     local ver="" tag
@@ -363,6 +381,16 @@ collect_rows() {
         case "$name" in
             OPENCODE_VERSION|OPENCODE_CLI_VERSION) latest="$op_latest"; source="npm:$(cli_package_for_row "$name")" ;;
             OPENCHAMBER_VERSION) latest="$oc_latest"; source="npm:@openchamber/web" ;;
+            BUN_VERSION)
+                # Opt-in CI mode derives the Bun target from the candidate
+                # OpenChamber version (latest when newer, else pinned) so a
+                # same-run OpenChamber+Bun bump resolves in one pass.
+                if [[ "${CHECK_BUN_FROM_CANDIDATE:-}" == "1" ]]; then
+                    latest="$(get_bun_required "$oc_cand")"
+                else
+                    latest="$(lookup BUN_VERSION)"
+                fi
+                source="$(source_label BUN_VERSION)" ;;
             *) latest="$(lookup "$name")"; source="$(source_label "$name")" ;;
         esac
         partner_cand=""
@@ -425,8 +453,20 @@ cmd_outdated() {
 }
 
 cmd_json() {
+    if [[ "$DO_CI" == true ]]; then
+        cmd_json_ci
+        return
+    fi
     python3 -c '
 import json, sys
+
+def update_value(name, pinned, latest):
+    # Dockerfile-ready value: GIT_GRAPH_VERSION pins the tag verbatim
+    # (v-prefixed) while upstream lookups strip the v for comparison.
+    if name == "GIT_GRAPH_VERSION" and pinned.startswith("v") and latest not in ("", "unknown") and not latest.startswith("v"):
+        return "v" + latest
+    return latest
+
 out = {}
 for line in sys.stdin:
     line = line.rstrip("\n")
@@ -439,11 +479,93 @@ for line in sys.stdin:
     out[name] = {
         "pinned": pinned,
         "latest": latest,
+        "update": update_value(name, pinned, latest),
         "source": source,
         "status": status,
     }
 print(json.dumps(out, indent=2, ensure_ascii=False))
 ' < <(collect_rows)
+}
+
+cmd_json_ci() {
+    local rows_file apt_file ts codegraph
+    rows_file="$(mktemp)"
+    apt_file="$(mktemp)"
+    collect_rows > "$rows_file"
+    collect_apt_packages > "$apt_file" 2>/dev/null || true
+    ts="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+    codegraph="$(get_npm_latest "@colbymchenry/codegraph")"
+    python3 - "$rows_file" "$apt_file" "$ts" "$codegraph" "$SNAPSHOT_FILE" "${DO_SNAPSHOT_SAVE:-false}" <<'PY'
+import json
+import sys
+
+rows_file, apt_file, ts, codegraph, snapshot_file, save_snapshot = sys.argv[1:7]
+
+def update_value(name, pinned, latest):
+    if name == "GIT_GRAPH_VERSION" and pinned.startswith("v") and latest not in ("", "unknown") and not latest.startswith("v"):
+        return "v" + latest
+    return latest
+
+pins = {}
+with open(rows_file, encoding="utf-8") as fh:
+    for line in fh:
+        line = line.rstrip("\n")
+        if not line:
+            continue
+        parts = line.split("\t")
+        if len(parts) != 5:
+            continue
+        name, pinned, latest, source, status = parts
+        pins[name] = {
+            "pinned": pinned,
+            "latest": latest,
+            "update": update_value(name, pinned, latest),
+            "source": source,
+            "status": status,
+        }
+
+apt = {}
+with open(apt_file, encoding="utf-8") as fh:
+    for line in fh:
+        line = line.rstrip("\n")
+        if not line:
+            continue
+        parts = line.split("\t")
+        if len(parts) != 2:
+            continue
+        pkg, ver = parts
+        apt[pkg] = ver
+apt = dict(sorted(apt.items()))
+if apt:
+    apt_summary = f"{len(apt)} packages have updates: " + ", ".join(
+        f"{pkg} ({ver})" for pkg, ver in apt.items()
+    )
+else:
+    apt_summary = "All packages are up to date"
+
+snapshot = {
+    "timestamp": ts,
+    "pinned": {name: row["pinned"] for name, row in pins.items()},
+    "latest": {"CODEGRAPH_VERSION": codegraph},
+    "apt_upgradable": {
+        "snapshot_time": ts,
+        "packages": apt,
+    },
+}
+
+payload = {
+    "pins": pins,
+    "apt_upgradable": apt,
+    "apt_summary": apt_summary,
+    "snapshot": snapshot,
+}
+print(json.dumps(payload, indent=2, ensure_ascii=False))
+
+if save_snapshot == "true":
+    with open(snapshot_file, "w", encoding="utf-8") as fh:
+        json.dump(snapshot, fh, indent=2, ensure_ascii=False)
+PY
+    rm -f "$rows_file" "$apt_file"
 }
 
 # ── Latest-tracked packages (not in Dockerfile ARGs) ──
@@ -475,22 +597,33 @@ cmd_latest() {
 
 # ── APT updates (ubuntu:24.04 base image) ──
 
+# collect_apt_packages → TSV "pkg\tavailable-version" for the ubuntu:24.04 base
+# image, one row per upgradable package (sorted, deduplicated). Empty when
+# docker is unavailable or the probe fails (never fatal).
+collect_apt_packages() {
+    command -v docker >/dev/null 2>&1 || return 0
+    docker pull ubuntu:24.04 --quiet >/dev/null 2>&1 || true
+    docker run --rm ubuntu:24.04 bash -c 'apt-get update -qq 2>/dev/null && apt-get upgrade --just-print 2>/dev/null' 2>/dev/null \
+        | awk '/^Inst / {
+            if (match($0, /\([^ )]+/)) {
+                print $2 "\t" substr($0, RSTART + 1, RLENGTH - 1)
+            }
+        }' | sort -u
+}
+
 check_apt_updates() {
     if ! command -v docker >/dev/null 2>&1; then
         printf 'skipped\t0\tdocker not available\n'
         return
     fi
-    docker pull ubuntu:24.04 --quiet >/dev/null 2>&1 || true
-    local updates
-    updates=$(docker run --rm ubuntu:24.04 bash -c 'apt-get update -qq 2>/dev/null && apt-get upgrade --just-print 2>/dev/null' 2>/dev/null | grep '^Inst ' || true)
-    local count
-    count=$(printf '%s\n' "$updates" | grep -c '^Inst ' 2>/dev/null || true)
+    local packages count names
+    packages="$(collect_apt_packages)"
+    count="$(printf '%s\n' "$packages" | grep -c . 2>/dev/null || true)"
     if [[ "${count:-0}" -eq 0 ]]; then
         printf 'up-to-date\t0\tAll packages are up to date\n'
         return
     fi
-    local names
-    names=$(printf '%s\n' "$updates" | awk '{print $2}' | head -20 | tr '\n' ', ' | sed 's/, $//')
+    names="$(printf '%s\n' "$packages" | head -20 | awk -F'\t' '{printf "%s%s", sep, $1; sep=", "}')"
     printf 'updates-available\t%s\t%s\n' "$count" "$names"
 }
 
@@ -543,37 +676,9 @@ cmd_snapshot_diff() {
 }
 
 build_and_save_snapshot() {
-    python3 -c '
-import json, subprocess
-dockerfile = "'"$DOCKERFILE"'"
-pinned = {}
-with open(dockerfile) as f:
-    for line in f:
-        if line.startswith("ARG "):
-            line = line[4:].strip()
-            if "=" in line:
-                name, val = line.split("=", 1)
-                pinned[name] = val
-import urllib.request
-def npm_latest(pkg):
-    try:
-        url = f"https://registry.npmjs.org/{pkg}/latest"
-        resp = urllib.request.urlopen(url, timeout=10)
-        data = json.loads(resp.read())
-        return data.get("version", "unknown")
-    except:
-        return "unknown"
-latest = {
-    "CODEGRAPH_VERSION": npm_latest("@colbymchenry/codegraph"),
-}
-snapshot = {
-    "timestamp": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    "pinned": pinned,
-    "latest": latest,
-}
-with open("'"$SNAPSHOT_FILE"'", "w") as f:
-    json.dump(snapshot, f, indent=2, ensure_ascii=False)
-'
+    # Reuse the CI payload builder so the local and workflow snapshot schemas
+    # stay unified (pinned / latest / apt_upgradable).
+    DO_CI=true DO_SNAPSHOT_SAVE=true cmd_json_ci >/dev/null
     info "Snapshot saved to $SNAPSHOT_FILE"
 }
 
@@ -599,7 +704,8 @@ main() {
             --snapshot) DO_SNAPSHOT=true; shift ;;
             --snapshot-save) DO_SNAPSHOT_SAVE=true; DO_SNAPSHOT=true; shift ;;
             --all) DO_LATEST=true; DO_APT=true; DO_SNAPSHOT=true; shift ;;
-            -h|--help|help) sed -n '2,18p' "$0"; exit 0 ;;
+            --ci) DO_CI=true; shift ;;
+            -h|--help|help) sed -n '2,22p' "$0"; exit 0 ;;
             *) positional+=("$1"); shift ;;
         esac
     done
@@ -614,7 +720,7 @@ main() {
         outdated) cmd_outdated ;;
         json)     cmd_json ;;
         *)
-            echo "Usage: $(basename "$0") [check|outdated|json] [--latest] [--apt] [--snapshot] [DOCKERFILE]" >&2
+            echo "Usage: $(basename "$0") [check|outdated|json] [--latest] [--apt] [--snapshot] [--ci] [DOCKERFILE]" >&2
             exit 1
             ;;
     esac

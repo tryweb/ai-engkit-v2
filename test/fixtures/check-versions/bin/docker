@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# docker shim for test-check-versions.sh — offline stub for the ubuntu:24.04
+# APT probe. `pull` succeeds silently; `run` prints a fixed apt --just-print
+# transcript so the checker's package->available-version parsing is verified.
+set -uo pipefail
+
+case "${1:-}" in
+  pull)
+    exit 0
+    ;;
+  run)
+    cat <<'EOF'
+Inst dpkg [1.22.6ubuntu6.6] (1.22.6ubuntu6.7 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst login [1:4.13+dfsg1-4ubuntu3.2] (1:4.13+dfsg1-4ubuntu3.4 Ubuntu:24.04/noble-security [amd64])
+EOF
+    exit 0
+    ;;
+  *)
+    exit 1
+    ;;
+esac

@@ -68,18 +68,24 @@ sed -i "s/^ARG <NAME>=.*/ARG <NAME>=<NEW_VERSION>/" Dockerfile
 sed -i "s/^ARG OPENCODE_CLI_VERSION=.*/ARG OPENCODE_CLI_VERSION=2.6.4/" Dockerfile
 ```
 
-Use `check-versions.sh json` to fetch the correct latest version for each ARG:
+Use `check-versions.sh json` to fetch the Dockerfile-ready value for each ARG.
+Each row carries `latest` (bare comparison value) and `update` (the exact value
+to write — e.g. `GIT_GRAPH_VERSION` keeps its `v` prefix):
 
 ```bash
-# Get the latest version for a specific ARG (from the json output)
+# Get the update value for a specific ARG (from the json output)
 LATEST=$(CHECK_V2_LINE=1 bash .opencode/scripts/check-versions.sh json | python3 -c "
 import json,sys
 d=json.load(sys.stdin)
 name='OPENCODE_CLI_VERSION'
 if name in d and d[name]['status'] == 'outdated':
-    print(d[name]['latest'])
+    print(d[name]['update'])
 ")
 ```
+
+The scheduled workflow consumes the same checker (`CHECK_V2_LINE=1
+.opencode/scripts/check-versions.sh json --ci`); there is no separate pin
+registry to keep in sync.
 
 Then apply:
 

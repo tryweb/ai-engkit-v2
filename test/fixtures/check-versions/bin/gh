@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# gh shim for test-check-versions.sh — offline stub for the GitHub CLI calls
+# the checker makes (auth status, release view, tags API).
+#
+# Controlled by environment:
+#   CV_GIT_GRAPH_LATEST  latest tag reported for
+#                        MltStephane/openchamber-git-graph (default v1.2.1)
+set -uo pipefail
+
+case "${1:-}" in
+  auth)
+    exit 0
+    ;;
+  release)
+    # gh release view --repo <repo> --json tagName --jq .tagName
+    repo=""
+    for arg in "$@"; do
+      case "$arg" in
+        */*) repo="$arg" ;;
+      esac
+    done
+    case "$repo" in
+      MltStephane/openchamber-git-graph)
+        printf '%s\n' "${CV_GIT_GRAPH_LATEST:-v1.2.1}"
+        exit 0
+        ;;
+      *)
+        exit 1
+        ;;
+    esac
+    ;;
+  api)
+    # gh api repos/<repo>/tags --jq '.[0].name'
+    for arg in "$@"; do
+      case "$arg" in
+        repos/MltStephane/openchamber-git-graph/tags*)
+          printf '%s\n' "${CV_GIT_GRAPH_LATEST:-v1.2.1}"
+          exit 0
+          ;;
+      esac
+    done
+    exit 1
+    ;;
+  *)
+    exit 1
+    ;;
+esac

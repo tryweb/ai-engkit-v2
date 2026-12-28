@@ -53,14 +53,18 @@ Extended with 4 flags:
 
 #### Dockerfile pin registration rule
 
-Every versioned `ARG` in `Dockerfile` must be registered in both:
+`.opencode/scripts/check-versions.sh` is the single source of truth for pins,
+upstream sources, comparison, locked-pair blocking, derived Bun, and update
+values. The scheduled workflow calls it (`CHECK_V2_LINE=1 … json --ci`) and no
+longer keeps its own pin registry or source mapping.
 
-1. `.opencode/scripts/check-versions.sh`: `lookup`, `source_label`, and
-   `collect_rows`, so `check`, `outdated`, and `json` compare the pin with its
-   upstream source.
-2. `.github/workflows/dependency-update.yml`: `PINNED_NAMES`, its source
-   lookup, expected pin count, and snapshot generation, so scheduled CI can
-   build, test, and propose the Dockerfile update.
+Every dependency version `ARG` in `Dockerfile` must be registered in the
+checker's `lookup`, `source_label`, and `collect_rows`. Local image labels
+(`AI_ENGKIT_VERSION`) are not upstream pins and are excluded. The Dockerfile
+pin-coverage assertion in `test/test-check-versions.sh` fails when a versioned
+ARG is missing from the checker's JSON output. `GIT_GRAPH_VERSION` is tracked
+like any other pin (workflow included); its row carries a bare comparison
+`latest` and a `v`-prefixed `update` value for the Dockerfile.
 
 Do not put a Dockerfile pin in `--latest`; that path only snapshots packages
 without a Dockerfile pin. `OH_MY_OPENAGENT_VERSION` is the reference example:
@@ -78,12 +82,33 @@ requires, read from the `packageManager` field (`"bun@X.Y.Z"`) of
 - Local: `check-versions.sh` derives the target from the `OPENCHAMBER_VERSION`
   pinned in `Dockerfile`, so the Bun requirement must be rechecked whenever
   OpenChamber changes.
-- CI: `dependency-update.yml` expects exactly 14 pinned ARGs (as of the 2026-12-20 audit; the retired OMO pin is no longer counted) and derives the
-  Bun target from the candidate OpenChamber version when both pins update in
-  the same run (pinned version as fallback).
+- CI: the workflow passes `CHECK_BUN_FROM_CANDIDATE=1`, so the checker derives
+  the target from the candidate OpenChamber version (latest when newer,
+  otherwise pinned) and resolves a same-run OpenChamber+Bun bump in one pass.
 - Drift is exact-equality: pinned ahead OR behind the required version both
   count as outdated, because the image must ship the Bun version OpenChamber
   declares.
+
+#### Shared checker CI payload (`json --ci`)
+
+`check-versions.sh json` stays a map keyed by ARG name with `pinned`, `latest`,
+`update`, `source`, and `status` (`current|outdated|blocked|check_failed`).
+`json --ci` adds the CI fields consumed by `dependency-update.yml`:
+
+- `pins`: the same per-ARG rows.
+- `apt_upgradable`: `{package: available-version}` from the `ubuntu:24.04`
+  base-image probe (empty when Docker is unavailable; never fatal).
+- `apt_summary`: human-readable summary of the current APT map.
+- `snapshot`: unified `version-snapshot.json` object
+  `{timestamp, pinned, latest, apt_upgradable:{snapshot_time, packages}}`,
+  written by both the workflow artifact and `--snapshot-save`.
+
+The workflow's mapping step turns `pins` into the job outputs: outdated rows
+map to `pinned-updates` with `latest` set to the Dockerfile-ready `update`
+value, blocked rows to `blocked-updates`, and `check-failed` is true only when
+every reported pin row failed. APT news is computed by the workflow against
+the previous snapshot artifact; the checker owns the APT probe, not the
+snapshot delta policy.
 
 #### Auto-release gate
 
@@ -187,9 +212,12 @@ Two gaps closed:
 - **CHANGELOG Python script** is embedded inline in the skill markdown.
   This makes the skill self-contained but harder to debug than a standalone
   script.
-- **Registration duplication is deliberate**: The local script and CI workflow
-  have separate execution environments, so each needs its own source mapping
-  and pin list. Keep their behavior aligned when adding or removing a pin.
+- **Single checker implementation**: The workflow invokes the shared script
+  instead of duplicating pin/source logic, so adding a pin is one edit; CI-only
+  policy (snapshot delta, scan, PR/auto-release/issue, `CHECK_BUN_FROM_CANDIDATE`)
+  stays in the workflow. The trade-off is that the GitHub-hosted runner now
+  depends on the script's lookup tools (`gh`, `curl`, `docker`, `python3`),
+  all present on `ubuntu-latest`.
 
 ## Evidence
 
@@ -207,7 +235,13 @@ Two gaps closed:
   schema-sync step.
 - `.github/workflows/dependency-update.yml` parsed successfully after its pin
   count changed from 11 to 12; the workflow then expected 15 pinned ARGs with
-  `BUN_VERSION` registered (14 as of the 2026-12-20 audit).
+  `BUN_VERSION` registered (14 as of the 2026-12-20 audit). The inline
+  registry was later removed (change
+  `reuse-version-checker-in-dependency-workflow`): Job 1 now runs
+  `.opencode/scripts/check-versions.sh json --ci`; `test/test-check-versions.sh`
+  asserts the workflow calls the shared checker, has no inline registry, and
+  that every dependency version ARG (15, including `GIT_GRAPH_VERSION`) is
+  reported.
 - Release CHANGELOG script tested: creates version section, inserts
   `### Changed` block, rebuilds links correctly.
 - OPENCODE_PROVIDER verified end-to-end: image build, container start,
