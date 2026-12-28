@@ -53,6 +53,9 @@ EXPECTED = {
     "bootstrap-baseline.yml": {
         "seed": {"packages": "write"},
     },
+    "cleanup-ghcr.yml": {
+        "prune": {"contents": "read", "packages": "write"},
+    },
 }
 
 errors = []
@@ -161,6 +164,25 @@ dep_text = texts.get("dependency-update.yml", "")
 check(
     "cache-to: type=registry" in dep_text,
     "dependency-update.yml: buildx registry cache write missing",
+)
+
+# Scheduled GHCR prune workflow: must be scheduled + manually dispatchable,
+# dry-run capable, and protect release/cache tags while pruning sha-*/ci-*.
+cleanup_wf = workflows.get("cleanup-ghcr.yml", {})
+triggers = cleanup_wf.get("on", cleanup_wf.get(True, {}))
+check(isinstance(triggers, dict), "cleanup-ghcr.yml: missing triggers")
+if isinstance(triggers, dict):
+    check(
+        any("cron" in entry for entry in triggers.get("schedule", []) or []),
+        "cleanup-ghcr.yml: missing schedule trigger",
+    )
+    check("workflow_dispatch" in triggers, "cleanup-ghcr.yml: missing workflow_dispatch trigger")
+cleanup_text = texts.get("cleanup-ghcr.yml", "")
+for token in ("dry_run", "DRY_RUN", "sha-", "ci-", "latest", "v2-dev", "bootstrap-baseline", "buildcache"):
+    check(token in cleanup_text, f"cleanup-ghcr.yml: expected token {token!r} missing")
+check(
+    "gh api -X DELETE" in cleanup_text,
+    "cleanup-ghcr.yml: package version deletion call missing",
 )
 
 if errors:

@@ -1,0 +1,126 @@
+# Prune stale GHCR container image versions.
+#
+# Protected tags are never deleted:
+#   latest, v2-dev, v2.<minor>.<patch>, bootstrap-baseline-*, buildcache
+# Age-based deletion (conservative: unknown tags are always kept):
+#   ci-*   temporary CI candidate tags  -> older than 1 day
+#   sha-*  per-commit provenance tags   -> older than SHA_RETENTION_DAYS (7)
+#   untagged versions                   -> older than UNTAGGED_RETENTION_DAYS (7)
+name: Prune stale GHCR image versions
+
+on:
+  schedule:
+    - cron: '15 2 * * 0'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Log what would be deleted without deleting'
+        required: false
+        type: boolean
+        default: false
+      sha_retention_days:
+        description: 'Days to keep sha-* tags'
+        required: false
+        type: number
+        default: 7
+      untagged_retention_days:
+        description: 'Days to keep untagged versions'
+        required: false
+        type: number
+        default: 7
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: prune-ghcr
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Prune GHCR package versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Delete stale package versions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          SHA_RETENTION_DAYS: ${{ inputs.sha_retention_days || 7 }}
+          UNTAGGED_RETENTION_DAYS: ${{ inputs.untagged_retention_days || 7 }}
+        run: |
+          set -euo pipefail
+          OWNER="${GITHUB_REPOSITORY%%/*}"
+          PKG="${GITHUB_REPOSITORY##*/}"
+          NOW="$(date -u +%s)"
+          KEEP_RE='^(latest|v2-dev|v2\.[0-9]+\.[0-9]+|bootstrap-baseline-.+|buildcache)$'
+          SHA_CUTOFF=$((NOW - SHA_RETENTION_DAYS * 86400))
+          CI_CUTOFF=$((NOW - 1 * 86400))
+          UNTAGGED_CUTOFF=$((NOW - UNTAGGED_RETENTION_DAYS * 86400))
+
+          SCOPE=""
+          VERSIONS=""
+          for scope in "orgs" "users"; do
+            # Pipe-delimited: tabs are IFS whitespace and collapse empty fields.
+            if VERSIONS="$(gh api --paginate "${scope}/${OWNER}/packages/container/${PKG,,}/versions" \
+              --jq '.[] | "\(.id)|\((.metadata.container.tags // []) | join(","))|\(.updated_at)"' 2>/dev/null)"; then
+              SCOPE="$scope"
+              break
+            fi
+          done
+          if [[ -z "$SCOPE" ]]; then
+            echo "::error::Could not list GHCR versions for ${OWNER}/${PKG}"
+            exit 1
+          fi
+
+          deleted=0
+          kept=0
+          while IFS='|' read -r id tags updated_at; do
+            [[ -n "$id" ]] || continue
+            ts="$(date -u -d "$updated_at" +%s 2>/dev/null || echo "$NOW")"
+            reason=""
+            if [[ -z "$tags" ]]; then
+              if (( ts < UNTAGGED_CUTOFF )); then reason="untagged"; fi
+            else
+              protected=0
+              all_sha=1
+              all_ci=1
+              IFS=',' read -ra arr <<< "$tags"
+              for tag in "${arr[@]}"; do
+                if [[ "$tag" =~ $KEEP_RE ]]; then protected=1; fi
+                [[ "$tag" =~ ^sha- ]] || all_sha=0
+                [[ "$tag" =~ ^ci- ]] || all_ci=0
+              done
+              if [[ "$protected" -eq 0 ]]; then
+                if [[ "$all_sha" -eq 1 ]] && (( ts < SHA_CUTOFF )); then
+                  reason="sha-* older than ${SHA_RETENTION_DAYS}d"
+                fi
+                if [[ "$all_ci" -eq 1 ]] && (( ts < CI_CUTOFF )); then
+                  reason="ci-* older than 1d"
+                fi
+              fi
+            fi
+            if [[ -z "$reason" ]]; then
+              kept=$((kept + 1))
+              continue
+            fi
+            if [[ "$DRY_RUN" == "true" ]]; then
+              echo "DRY-RUN delete ${id} [${tags:-untagged}] (${reason})"
+            else
+              gh api -X DELETE "${SCOPE}/${OWNER}/packages/container/${PKG,,}/versions/${id}"
+              echo "Deleted ${id} [${tags:-untagged}] (${reason})"
+            fi
+            deleted=$((deleted + 1))
+          done <<< "$VERSIONS"
+
+          {
+            echo "### GHCR prune"
+            echo "- Scope: ${SCOPE}/${OWNER}/${PKG,,}"
+            echo "- Dry run: ${DRY_RUN}"
+            echo "- Versions deleted (or would delete): ${deleted}"
+            echo "- Versions kept: ${kept}"
+          } >> "$GITHUB_STEP_SUMMARY"
