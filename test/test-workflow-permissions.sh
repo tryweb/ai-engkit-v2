@@ -181,6 +181,13 @@ if isinstance(triggers, dict):
         "cleanup-ghcr.yml: missing schedule trigger",
     )
     check("workflow_dispatch" in triggers, "cleanup-ghcr.yml: missing workflow_dispatch trigger")
+    dispatch = triggers.get("workflow_dispatch")
+    if isinstance(dispatch, dict):
+        sha_default = dispatch.get("inputs", {}).get("sha_retention_days", {}).get("default")
+        check(
+            sha_default == 3,
+            f"cleanup-ghcr.yml: sha_retention_days default must be 3, got {sha_default!r}",
+        )
 cleanup_text = texts.get("cleanup-ghcr.yml", "")
 for token in ("dry_run", "DRY_RUN", "sha-", "ci-", "latest", "v2-dev", "bootstrap-baseline", "buildcache"):
     check(token in cleanup_text, f"cleanup-ghcr.yml: expected token {token!r} missing")

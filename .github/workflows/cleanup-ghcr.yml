@@ -4,7 +4,7 @@
 #   latest, v2-dev, v2.<minor>.<patch>, bootstrap-baseline-*, buildcache
 # Age-based deletion (conservative: unknown tags are always kept):
 #   ci-*   temporary CI candidate tags  -> older than 1 day
-#   sha-*  per-commit provenance tags   -> older than SHA_RETENTION_DAYS (7)
+#   sha-*  per-commit provenance tags   -> older than SHA_RETENTION_DAYS (3)
 #   untagged versions                   -> older than UNTAGGED_RETENTION_DAYS (7)
 name: Prune stale GHCR image versions
 
@@ -22,7 +22,7 @@ on:
         description: 'Days to keep sha-* tags'
         required: false
         type: number
-        default: 7
+        default: 3
       untagged_retention_days:
         description: 'Days to keep untagged versions'
         required: false
@@ -50,7 +50,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DRY_RUN: ${{ inputs.dry_run || false }}
-          SHA_RETENTION_DAYS: ${{ inputs.sha_retention_days || 7 }}
+          SHA_RETENTION_DAYS: ${{ inputs.sha_retention_days || 3 }}
           UNTAGGED_RETENTION_DAYS: ${{ inputs.untagged_retention_days || 7 }}
         run: |
           set -euo pipefail
