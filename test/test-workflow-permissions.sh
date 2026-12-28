@@ -160,6 +160,10 @@ check(
     and "continue-on-error: true" in ci_text,
     "ci.yml: temporary CI tag cleanup job must be best-effort",
 )
+check(
+    "owner.type" in ci_text and "for scope in" not in ci_text,
+    "ci.yml: cleanup must resolve owner type instead of probing orgs/users",
+)
 dep_text = texts.get("dependency-update.yml", "")
 check(
     "cache-to: type=registry" in dep_text,
@@ -183,6 +187,10 @@ for token in ("dry_run", "DRY_RUN", "sha-", "ci-", "latest", "v2-dev", "bootstra
 check(
     "gh api -X DELETE" in cleanup_text,
     "cleanup-ghcr.yml: package version deletion call missing",
+)
+check(
+    "owner.type" in cleanup_text and "for scope in" not in cleanup_text,
+    "cleanup-ghcr.yml: cleanup must resolve owner type instead of probing orgs/users",
 )
 
 if errors:

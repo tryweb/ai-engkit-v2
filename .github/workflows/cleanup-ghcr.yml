@@ -62,17 +62,17 @@ jobs:
           CI_CUTOFF=$((NOW - 1 * 86400))
           UNTAGGED_CUTOFF=$((NOW - UNTAGGED_RETENTION_DAYS * 86400))
 
-          SCOPE=""
-          VERSIONS=""
-          for scope in "orgs" "users"; do
-            # Pipe-delimited: tabs are IFS whitespace and collapse empty fields.
-            if VERSIONS="$(gh api --paginate "${scope}/${OWNER}/packages/container/${PKG,,}/versions" \
-              --jq '.[] | "\(.id)|\((.metadata.container.tags // []) | join(","))|\(.updated_at)"' 2>/dev/null)"; then
-              SCOPE="$scope"
-              break
-            fi
-          done
-          if [[ -z "$SCOPE" ]]; then
+          # Resolve owner type explicitly: probing orgs/ on a user-owned package
+          # returns 404 JSON on stdout and corrupts the --jq pipeline.
+          OWNER_TYPE="$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.owner.type')"
+          if [[ "$OWNER_TYPE" == "Organization" ]]; then
+            SCOPE="orgs"
+          else
+            SCOPE="users"
+          fi
+          # Pipe-delimited: tabs are IFS whitespace and collapse empty fields.
+          if ! VERSIONS="$(gh api --paginate "${SCOPE}/${OWNER}/packages/container/${PKG,,}/versions" \
+            --jq '.[] | "\(.id)|\((.metadata.container.tags // []) | join(","))|\(.updated_at)"' 2>/dev/null)"; then
             echo "::error::Could not list GHCR versions for ${OWNER}/${PKG}"
             exit 1
           fi

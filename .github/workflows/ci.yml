@@ -464,17 +464,26 @@ jobs:
           OWNER="${GITHUB_REPOSITORY%%/*}"
           PKG="${GITHUB_REPOSITORY##*/}"
           TAG="${CANDIDATE_IMAGE##*:}"
-          for scope in "orgs/${OWNER}" "users/${OWNER}"; do
-            ids=$(gh api --paginate "${scope}/packages/container/${PKG,,}/versions" \
-              -H "Accept: application/vnd.github+json" \
-              --jq ".[] | select((.metadata.container.tags // []) | index(\"${TAG}\")) | .id" 2>/dev/null || true)
-            if [[ -n "$ids" ]]; then
-              while IFS= read -r id; do
-                [[ -n "$id" ]] || continue
-                gh api -X DELETE "${scope}/packages/container/${PKG,,}/versions/${id}"
-              done <<< "$ids"
-              echo "::notice::Deleted temporary CI image tag ${TAG}"
-              exit 0
-            fi
-          done
-          echo "::warning::Temporary CI image tag ${TAG} not found for deletion"
+          # Resolve owner type explicitly: probing orgs/ on a user-owned package
+          # returns 404 JSON on stdout and corrupts the --jq pipeline.
+          OWNER_TYPE="$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.owner.type')"
+          if [[ "$OWNER_TYPE" == "Organization" ]]; then
+            SCOPE="orgs"
+          else
+            SCOPE="users"
+          fi
+          if ! ids=$(gh api --paginate "${SCOPE}/${OWNER}/packages/container/${PKG,,}/versions" \
+            -H "Accept: application/vnd.github+json" \
+            --jq ".[] | select((.metadata.container.tags // []) | index(\"${TAG}\")) | .id" 2>/dev/null); then
+            echo "::warning::Could not list GHCR package versions for ${OWNER}/${PKG}"
+            exit 0
+          fi
+          if [[ -z "$ids" ]]; then
+            echo "::warning::Temporary CI image tag ${TAG} not found for deletion"
+            exit 0
+          fi
+          while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            gh api -X DELETE "${SCOPE}/${OWNER}/packages/container/${PKG,,}/versions/${id}"
+          done <<< "$ids"
+          echo "::notice::Deleted temporary CI image tag ${TAG}"
