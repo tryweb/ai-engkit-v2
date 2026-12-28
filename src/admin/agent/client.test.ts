@@ -312,6 +312,33 @@ describe("agent WebSocket runtime", () => {
     expect(logs.some((message) => message.includes("WORKSTATION_NAME is not set"))).toBe(true);
   });
 
+  test("records a center handshake rejection error and keeps reconnecting", () => {
+    const logs: string[] = [];
+    const runtime = makeRuntime(logs);
+
+    runtime.start({ centerUrl: "ws://center.test/agent", env: agentEnv() });
+    const socket = socketAt(0);
+    socket.open();
+    socket.message(
+      JSON.stringify({
+        type: MESSAGE_TYPES.error,
+        payload: {
+          code: "agent_name_conflict",
+          message: "Agent name test-station is already registered with another token",
+        },
+        id: "err-1",
+        timestamp: "2026-10-01T00:00:00.000Z",
+      }),
+    );
+
+    expect(runtime.getLastError()).toBe(
+      "agent_name_conflict: Agent name test-station is already registered with another token",
+    );
+    expect(runtime.getState()).toBe("disconnected");
+    expect(socket.closeCalls).toBe(1);
+    expect(logs.some((message) => message.includes("center rejected handshake: agent_name_conflict"))).toBe(true);
+  });
+
   test("gates heartbeats until hello_ack and sends collected status afterward", async () => {
     const runtime = makeRuntime([]);
     runtime.start({ centerUrl: "ws://center.test/agent", env: agentEnv() });

@@ -111,6 +111,18 @@ function errorMessage(error: unknown): string {
   return String(error);
 }
 
+function handshakeErrorMessage(env: Envelope): string | null {
+  if (env.type !== MESSAGE_TYPES.error) return null;
+  const payload = env.payload;
+  if (typeof payload !== "object" || payload === null) return null;
+  const code = Reflect.get(payload, "code");
+  const message = Reflect.get(payload, "message");
+  const parts: string[] = [];
+  if (typeof code === "string" && code !== "") parts.push(code);
+  if (typeof message === "string" && message !== "") parts.push(message);
+  return parts.length === 0 ? null : parts.join(": ");
+}
+
 /** Create an outbound agent runtime with optional dependency overrides. */
 export function createAgentRuntime(overrides: Partial<AgentRuntimeDeps> = {}): AgentRuntime {
   const deps: AgentRuntimeDeps = { ...DEFAULT_DEPS, ...overrides };
@@ -339,7 +351,13 @@ export function createAgentRuntime(overrides: Partial<AgentRuntimeDeps> = {}): A
             eventBridge.attach();
             startHeartbeat(target);
           } else {
-            disconnectAndClose(target, "Agent: disconnected before hello_ack");
+            const rejection = handshakeErrorMessage(env);
+            if (rejection !== null) {
+              lastError = redactError(rejection, registrationToken);
+              disconnectAndClose(target, `Agent: center rejected handshake: ${lastError}`);
+            } else {
+              disconnectAndClose(target, "Agent: disconnected before hello_ack");
+            }
           }
           return;
         }

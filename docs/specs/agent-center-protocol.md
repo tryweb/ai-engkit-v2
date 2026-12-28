@@ -38,7 +38,7 @@
 | `result` | A→C | 見 §6 | query 的回應,`id` 對應 command id |
 | `event` | A→C | `{name: "upgrade", data: UpgradeEvent}` | upgrade 進度事件 |
 
-**Error codes(定義於 `protocol.ts:19-25`)**:`malformed_message`、`unknown_command`、`malformed_command`、`unsupported_version`、`auth_failed`
+**Error codes(定義於 `protocol.ts:19-25`)**:`malformed_message`、`unknown_command`、`malformed_command`、`unsupported_version`、`auth_failed`;center 端握手拒絕另使用 `agent_name_conflict`(同名不同 token)與 `agent_already_connected`(同名已在線)
 
 ## 4. Commands(C→A)
 
@@ -284,7 +284,7 @@
 ## 8. 連線狀態機
 
 1. socket open → 送 `hello`
-2. 第一個訊息**必須**是 `hello_ack`,否則 close + 重連;`hello_ack` 後:heartbeat 啟動、event bridge attach、command 開始受理
+2. 第一個訊息**必須**是 `hello_ack`,否則 close + 重連;若收到 `error`(如 `agent_name_conflict`、`agent_already_connected`)則先記入 `last_error` 再視為拒絕並重連;`hello_ack` 後:heartbeat 啟動、event bridge attach、command 開始受理
 3. malformed JSON → 回 `error{malformed_message, "Malformed JSON"}`(id 固定 `"unknown"`);若發生在 handshake 前則直接斷線
 4. 收到未知 type → log 後忽略;重複 `hello_ack` → 忽略
 5. 重連:指數 backoff **1s → 300s**(jitter 0.75–1.25×),收到 `hello_ack` 才 reset;socket close/error 或 handshake 前任何非 hello_ack 都觸發重連,無重試上限
@@ -292,7 +292,7 @@
 
 ## 9. 完整性缺口(center 開發前必須確認)
 
-1. **`auth_failed`/`unsupported_version` 不會終止重連**:這兩個 error code 有定義但 agent 端**從不主動送**;若 center 對 `hello` 回 `error{auth_failed}`,agent 會把它當成「非 hello_ack → 斷線 → 無限重連」(backoff 到 300s 封頂後仍繼續)。center 若要表達永久拒絕,目前**沒有終止機制** — 建議 center 端設計成「直接 close 且不回應」或雙方新增明確的拒絕語意。
+1. **handshake 拒絕仍會重連**:center 對同名衝突現在會先送 `error{agent_name_conflict}`(或同名已在線 `agent_already_connected`)再 close,agent 會把 error code/message 記入 `last_error` 但仍照 backoff 重連(1s → 300s 封頂);沒有永久停止重試的機制,修好 `WORKSTATION_NAME`/token 或 reload 後才會成功。若未來要表達永久拒絕,需雙方再定義停止語意。
 2. **heartbeat ack 是可選的**:center 不回 ack 不會有任何後果;agent 的 pending 集合理論上長到 100 就丟最舊。若 center 想用 heartbeat 做 liveness,得靠 socket-level timeout 而非 protocol。
 3. **command 無 timeout 語意**:center 送 `upgrade`/`reconfigure`/`restart` 後,agent 一定回兩次 ack(先 starting 後最終),但**沒有「接受失敗」的 ack 區分** — 第一次 ack 的 `status` 恆為 `success`。
 4. **reconfigure 的 value 未驗證**:任何字串都可寫入 env file(僅 `OPENCODE_PROVIDER` 在 HTTP 層驗 JSON,protocol 層無驗證)。

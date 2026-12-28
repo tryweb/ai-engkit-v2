@@ -43,6 +43,20 @@ After the authenticated connection is established, the agent SHALL send a `hello
 - **THEN** it responds with `hello_ack`
 - **AND** normal message flow (heartbeat, commands) begins after that
 
+### Requirement: Name conflicts are rejected explicitly
+
+The Center Server SHALL reject a `hello` whose `agent_id` is already registered to a different registration token with an `error` message carrying code `agent_name_conflict` and then close the connection, leaving the existing registration untouched. When the `agent_id` already has a live connection, the Center Server SHALL send an `error` with code `agent_already_connected` and close the new connection without disturbing the live one. The agent SHALL record a received pre-handshake `error` message in its last error state and continue its reconnect backoff; it SHALL NOT treat it as `hello_ack`.
+
+#### Scenario: Same name with a different token
+- **WHEN** an agent sends a `hello` whose `agent_id` is already registered with a different token
+- **THEN** the Center Server sends `error` (code `agent_name_conflict`) and closes the connection
+- **AND** the agent records the error message in its last error state
+
+#### Scenario: Same name already connected
+- **WHEN** an agent sends a `hello` whose `agent_id` already has a live connection
+- **THEN** the Center Server sends `error` (code `agent_already_connected`) and closes the new connection
+- **AND** the existing live connection remains active
+
 ### Requirement: Protocol versioning
 
 Every `hello` SHALL carry the protocol version (`1` for this change). The Center Server SHALL reject hellos with a version it does not support.
@@ -176,7 +190,7 @@ The agent SHALL report the outcome of an executed command with an `ack` whose pa
 
 ### Requirement: Error codes
 
-Every `error` SHALL carry a `code` and a `message`. Reserved codes: `malformed_message`, `unknown_command`, `malformed_command`, `unsupported_version`, `auth_failed`. Receivers SHALL ignore unrecognized error codes for forward compatibility.
+Every `error` SHALL carry a `code` and a `message`. Reserved codes: `malformed_message`, `unknown_command`, `malformed_command`, `unsupported_version`, `auth_failed`, `agent_name_conflict`, `agent_already_connected`. Receivers SHALL ignore unrecognized error codes for forward compatibility.
 
 #### Scenario: Error payload shape
 - **WHEN** a side sends an `error`
