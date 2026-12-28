@@ -39,7 +39,7 @@ EXPECTED = {
         "promote": {"contents": "write", "packages": "write"},
     },
     "dependency-update.yml": {
-        "check-versions": {"contents": "read"},
+        "check-versions": {"contents": "read", "actions": "read"},
         "build-and-test": {"contents": "read", "packages": "write"},
         "scan-updated-image": {"security-events": "write", "contents": "read"},
         "handle-updates": {
