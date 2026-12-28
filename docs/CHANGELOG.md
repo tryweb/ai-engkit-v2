@@ -2,8 +2,20 @@
 
 ## [2.2.13] - 2026-12-28
 
+### Added
+- Add `WORKSTATION_NAME` identity and safe SSH key naming.
+
+### Fixed
+- Surface center handshake rejection errors in `last_error`.
+- Keep dependency-update CI validation working: create `.env.dev` for the Compose isolation guard, drop stale volume names from the override, keep downloaded test results out of the PR, grant `actions:read` so the workflow can read its previous version snapshot, and resolve the GHCR package owner type in cleanup jobs.
+
 ### Changed
+- Use the shared `.opencode/scripts/check-versions.sh` (`json --ci`) in the dependency-update workflow, removing the inline duplicate checker; track `GIT_GRAPH_VERSION` and share one snapshot schema.
 - Upgrade lean-ctx from 3.12.29 to 3.12.30.
+- Hand off CI images via GHCR with registry build cache; add scheduled GHCR tag prune (`sha-*` retained 3 days).
+
+### Documentation
+- Archive the `reuse-version-checker-in-dependency-workflow` OpenSpec change and sync the `dependency-version-management` spec.
 
 ## [2.2.12] - 2026-12-27
 
@@ -3055,13 +3067,12 @@
 
 ### Changed
 - Improve the `README.md` document structure.
-
-
 ---
 
 ## Format
 
 [Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.13...HEAD
+[2.2.13]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.12...v2.2.13
 [0.3.0]: https://github.com/tryweb/ai-engkit-v2/releases/tag/v0.3.0
 [0.3.3]: https://github.com/tryweb/ai-engkit-v2/compare/v0.3.0...v0.3.3
 [0.5.0]: https://github.com/tryweb/ai-engkit-v2/compare/v0.3.3...v0.5.0
