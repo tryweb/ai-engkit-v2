@@ -789,6 +789,9 @@ jobs:
         continue-on-error: true
         with:
           name: test-results
+          # Keep the artifact outside the repo: create-pull-request commits
+          # every untracked file left in the workspace.
+          path: /tmp/test-results
 
       - name: Set branch date
         id: branch-date
@@ -1321,8 +1324,9 @@ jobs:
             let testOutput = 'No test output available';
             try {
               const fs = require('fs');
-              if (fs.existsSync('test-output.txt')) {
-                testOutput = fs.readFileSync('test-output.txt', 'utf8').slice(-3000);
+              const testOutputPath = '/tmp/test-results/test-output.txt';
+              if (fs.existsSync(testOutputPath)) {
+                testOutput = fs.readFileSync(testOutputPath, 'utf8').slice(-3000);
               }
             } catch (e) {
               testOutput = `Could not read test output: ${e.message}`;
