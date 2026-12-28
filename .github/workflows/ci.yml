@@ -472,18 +472,34 @@ jobs:
           else
             SCOPE="users"
           fi
-          if ! ids=$(gh api --paginate "${SCOPE}/${OWNER}/packages/container/${PKG,,}/versions" \
+          if ! versions=$(gh api --paginate "${SCOPE}/${OWNER}/packages/container/${PKG,,}/versions" \
             -H "Accept: application/vnd.github+json" \
-            --jq ".[] | select((.metadata.container.tags // []) | index(\"${TAG}\")) | .id" 2>/dev/null); then
+            --jq '.[] | "\(.id)|\((.metadata.container.tags // []) | join(","))"' 2>/dev/null); then
             echo "::warning::Could not list GHCR package versions for ${OWNER}/${PKG}"
             exit 0
           fi
-          if [[ -z "$ids" ]]; then
+          matched=0
+          deleted=0
+          while IFS='|' read -r id tags; do
+            [[ -n "$id" ]] || continue
+            [[ ",${tags}," == *",${TAG},"* ]] || continue
+            matched=1
+            # Identical-digest candidate images from concurrent runs (e.g. the
+            # main push and tag push of the same release commit) share one
+            # GHCR package version and carry multiple ci-* tags. Deleting it
+            # here would break the other run; leave it to cleanup-ghcr.yml's
+            # age-based ci-* prune instead.
+            if [[ "$tags" != "$TAG" ]]; then
+              echo "::notice::Skipping package version ${id}: ${TAG} is shared with other tags (${tags})"
+              continue
+            fi
+            gh api -X DELETE "${SCOPE}/${OWNER}/packages/container/${PKG,,}/versions/${id}"
+            deleted=1
+          done <<< "$versions"
+          if [[ "$matched" -eq 0 ]]; then
             echo "::warning::Temporary CI image tag ${TAG} not found for deletion"
             exit 0
           fi
-          while IFS= read -r id; do
-            [[ -n "$id" ]] || continue
-            gh api -X DELETE "${SCOPE}/${OWNER}/packages/container/${PKG,,}/versions/${id}"
-          done <<< "$ids"
-          echo "::notice::Deleted temporary CI image tag ${TAG}"
+          if [[ "$deleted" -eq 1 ]]; then
+            echo "::notice::Deleted temporary CI image tag ${TAG}"
+          fi
