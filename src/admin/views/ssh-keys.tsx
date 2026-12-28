@@ -8,7 +8,23 @@ interface SshKey {
   type: string;
 }
 
-const SshKeysContent: FC<{ keys: SshKey[] }> = ({ keys }) => (
+export interface SshKeysPageProps {
+  workstationName?: string | null;
+  suggestedName?: string;
+  keyNamePlaceholder?: string;
+}
+
+function keyComment(fingerprint: string): string {
+  const match = /^\d+\s+\S+\s+(.+?)\s+\([A-Za-z0-9]+\)$/.exec(fingerprint.trim());
+  return match?.[1] ?? "";
+}
+
+const SshKeysContent: FC<{ keys: SshKey[] } & SshKeysPageProps> = ({
+  keys,
+  workstationName = null,
+  suggestedName = "",
+  keyNamePlaceholder = "id_ed25519",
+}) => (
   <div>
     <div class="flex items-center justify-between mb-4">
       <h2>SSH Keys</h2>
@@ -16,10 +32,11 @@ const SshKeysContent: FC<{ keys: SshKey[] }> = ({ keys }) => (
     </div>
     <div class="card">
       <table>
-        <tr><th>Name</th><th>Type</th><th>Fingerprint</th><th></th><th></th><th></th></tr>
+        <tr><th>Name</th><th>Comment</th><th>Type</th><th>Fingerprint</th><th></th><th></th><th></th></tr>
         {keys.map(k => (
           <tr key={k.name}>
             <td><code>{k.name}</code></td>
+            <td>{keyComment(k.fingerprint) || <span class="text-muted">—</span>}</td>
             <td>{k.type}</td>
             <td><code>{k.fingerprint}</code></td>
             <td><button type="button" class="btn-outline" style="padding:4px 8px;font-size:0.75rem;" onclick={`showPubKey('${k.name}')`}>Public Key</button></td>
@@ -30,13 +47,14 @@ const SshKeysContent: FC<{ keys: SshKey[] }> = ({ keys }) => (
             <td><button type="button" class="btn-outline" style="padding:3px 6px;font-size:0.7rem;color:var(--danger);border-color:var(--danger);" onclick={`deleteKey('${k.name}')`}>✕</button></td>
           </tr>
         ))}
-        {keys.length === 0 && <tr><td colspan={6} class="text-muted">No SSH keys found</td></tr>}
+        {keys.length === 0 && <tr><td colspan={7} class="text-muted">No SSH keys found</td></tr>}
       </table>
     </div>
     <div id="generate-modal" class="modal-overlay" style="display:none;">
       <div class="modal">
         <h3>Generate SSH Key</h3>
-        <div class="form-group"><label for="key-name">Key Name</label><input type="text" id="key-name" placeholder="id_ed25519" /></div>
+        <div class="form-group"><label for="key-name">Key Name</label><input type="text" id="key-name" value={suggestedName} placeholder={keyNamePlaceholder} /></div>
+        {workstationName !== null && <div class="text-sm text-muted" style="margin-top:-4px;margin-bottom:8px;">Comment: <code>{workstationName}@ai-engkit</code> for the primary key, or <code>{workstationName}-{"<purpose>"}@ai-engkit</code> for additional keys.</div>}
         <div class="form-group"><label for="key-type">Type</label>
           <select id="key-type"><option value="ed25519">Ed25519</option><option value="rsa">RSA 4096</option></select>
         </div>
@@ -62,16 +80,18 @@ const SshKeysContent: FC<{ keys: SshKey[] }> = ({ keys }) => (
       function showGenerateForm() { document.getElementById("generate-modal").style.display = "flex"; }
       function closeGenerate() { document.getElementById("generate-modal").style.display = "none"; }
       async function generateKey() {
-        const name = document.getElementById("key-name").value.trim() || "id_ed25519";
+        const name = document.getElementById("key-name").value.trim();
+        const err = document.getElementById("gen-error");
+        if (!name) { err.style.display = "block"; err.textContent = "Enter a key name (for example <workstation>-purpose)"; return; }
         const type = document.getElementById("key-type").value;
         const passphrase = document.getElementById("key-passphrase").value;
+        err.style.display = "none";
         const res = await fetch("/api/ssh/keys", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name, type, passphrase }),
         });
         if (res.ok) { location.reload(); }
-        else { const d = await res.json(); document.getElementById("gen-error").style.display = "block";
-          document.getElementById("gen-error").textContent = d.error || "Failed to generate"; }
+        else { const d = await res.json(); err.style.display = "block"; err.textContent = d.error || "Failed to generate"; }
       }
       async function showPubKey(name) {
         const res = await fetch("/api/ssh/keys/" + encodeURIComponent(name) + "/pub");
@@ -129,10 +149,10 @@ const SshKeysContent: FC<{ keys: SshKey[] }> = ({ keys }) => (
   </div>
 );
 
-export function SshKeysPage(keys: SshKey[]) {
+export function SshKeysPage(keys: SshKey[], props: SshKeysPageProps = {}) {
   return (
     <Layout title="SSH Keys" currentPath="/ssh-keys">
-      <SshKeysContent keys={keys} />
+      <SshKeysContent keys={keys} {...props} />
     </Layout>
   );
 }

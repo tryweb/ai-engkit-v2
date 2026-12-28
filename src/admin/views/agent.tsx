@@ -1,5 +1,6 @@
 import { html } from "hono/html";
 import type { FC } from "hono/jsx";
+import type { WorkstationIdentity } from "../lib/workstation-name";
 import { Layout } from "./layout";
 
 export interface AgentSettingsState {
@@ -10,21 +11,33 @@ export interface AgentSettingsState {
 interface AgentSettingsProps {
   status: AgentSettingsState;
   env: Record<string, string>;
+  identity?: WorkstationIdentity;
 }
 
 const AGENT_FIELDS: Array<{ key: string; secret: boolean; placeholder: string; help: string }> = [
   { key: "CENTER_URL", secret: false, placeholder: "wss://center.example.com/ws?token=...&ca=...", help: "Center registration URL. Token and CA certificate are read from it automatically. Leave empty to disable the center connection." },
   { key: "CENTER_TOKEN", secret: true, placeholder: "", help: "Pre-shared token fallback when the URL carries no token." },
-  { key: "AGENT_ID", secret: false, placeholder: "(container hostname)", help: "Agent identifier reported in the hello handshake." },
+  { key: "WORKSTATION_NAME", secret: false, placeholder: "jonathan", help: "Unique human-readable workstation name (lowercase letters, digits and hyphens, 1-32 chars). Used as the Center agent_id and as the SSH key comment label. Required when the center connection is enabled." },
   { key: "CENTER_CA_CERT", secret: false, placeholder: "/opt/ai-engkit/center-ca.pem", help: "CA certificate path. When a registration URL includes CA data, it is extracted and stored here automatically." },
 ];
+
+function workstationIdentityNote(identity: WorkstationIdentity | undefined): string {
+  if (identity === undefined) return "";
+  if (identity.conflict) {
+    return `WORKSTATION_NAME is used for the Center agent id; legacy AGENT_ID (${identity.legacyAgentId ?? ""}) differs and will be removed when you save.`;
+  }
+  if (identity.source === "agent_id") {
+    return "Currently inherited from legacy AGENT_ID; saving this form migrates it to WORKSTATION_NAME.";
+  }
+  return "";
+}
 
 function formatAgentError(state: AgentSettingsState["state"], error: string | null): string {
   if (error === null) return "";
   return `${state === "connected" ? "Previous connection error (resolved)" : "Last error"}: ${error}`;
 }
 
-const AgentSettingsContent: FC<AgentSettingsProps> = ({ status, env }) => (
+const AgentSettingsContent: FC<AgentSettingsProps> = ({ status, env, identity }) => (
   <div>
     <div class="flex items-center justify-between mb-4">
       <h2>Center Connection</h2>
@@ -59,6 +72,9 @@ const AgentSettingsContent: FC<AgentSettingsProps> = ({ status, env }) => (
               {field.secret && <button type="button" class="btn-outline" style="padding:4px 10px;font-size:0.75rem;" onclick={`toggleSecret('${field.key}')`} disabled={value === ""}>Show</button>}
             </div>
             <div class="text-sm text-muted" style="margin-top:4px;">{field.help}</div>
+            {field.key === "WORKSTATION_NAME" && workstationIdentityNote(identity) !== "" && (
+              <div class="text-sm text-muted" style="margin-top:4px;">{workstationIdentityNote(identity)}</div>
+            )}
           </div>
         );
       })}

@@ -301,7 +301,7 @@ describe("agent stub-center integration", () => {
     const connectionIndex = connections.length;
     const logs: string[] = [];
     const runtime = createIntegrationRuntime(logs);
-    runtime.start({ env: { CENTER_URL: centerUrl } });
+    runtime.start({ env: { CENTER_URL: centerUrl, WORKSTATION_NAME: "integration-station" } });
     const connection = await waitForConnection(connectionIndex);
 
     const hello = await waitForEnvelope(connection, (envelope) => envelope.type === MESSAGE_TYPES.hello);
@@ -341,7 +341,7 @@ describe("agent stub-center integration", () => {
     const source = createUpgradeEventSource();
     const connectionIndex = connections.length;
     const runtime = createIntegrationRuntime([], { subscribeUpgrade: source.subscribe });
-    runtime.start({ env: { CENTER_URL: centerUrl } });
+    runtime.start({ env: { CENTER_URL: centerUrl, WORKSTATION_NAME: "integration-station" } });
     const first = await waitForConnection(connectionIndex);
     await waitUntil(() => source.activeCount() === 1, "initial upgrade subscription");
 
@@ -395,7 +395,7 @@ describe("agent stub-center integration", () => {
     const connectionIndex = connections.length;
     const logs: string[] = [];
     const runtime = createIntegrationRuntime(logs, { createRealDeps: createKeyDeps });
-    runtime.start({ env: { CENTER_URL: centerUrl } });
+    runtime.start({ env: { CENTER_URL: centerUrl, WORKSTATION_NAME: "integration-station" } });
     const connection = await waitForConnection(connectionIndex);
     await waitForEnvelope(connection, (envelope) => envelope.type === MESSAGE_TYPES.heartbeat);
 
@@ -464,7 +464,7 @@ describe("agent stub-center integration", () => {
       subscribeUpgrade: source.subscribe,
       createRealDeps: () => ({ ...createKeyDeps(), isUpgradeRunning: () => upgradeRunning }),
     });
-    runtime.start({ env: { CENTER_URL: centerUrl } });
+    runtime.start({ env: { CENTER_URL: centerUrl, WORKSTATION_NAME: "integration-station" } });
     const connection = await waitForConnection(connectionIndex);
     await waitUntil(() => source.activeCount() === 1, "upgrade subscription attached");
 
@@ -508,7 +508,7 @@ describe("agent stub-center integration", () => {
   it("round-trips the six remote management domains over the wire", async () => {
     const connectionIndex = connections.length;
     const runtime = createIntegrationRuntime([], { createRealDeps: createKeyDeps });
-    runtime.start({ env: { CENTER_URL: centerUrl } });
+    runtime.start({ env: { CENTER_URL: centerUrl, WORKSTATION_NAME: "integration-station" } });
     const connection = await waitForConnection(connectionIndex);
     await waitForEnvelope(connection, (envelope) => envelope.type === MESSAGE_TYPES.heartbeat);
 

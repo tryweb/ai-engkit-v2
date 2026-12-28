@@ -80,6 +80,10 @@ const VERSIONS = { "AI-EngKit": "1.2.3" };
 const runtimes: AgentRuntime[] = [];
 let originalRandom: () => number;
 
+function agentEnv(extra: Record<string, string | undefined> = {}): Record<string, string | undefined> {
+  return { WORKSTATION_NAME: "test-station", ...extra };
+}
+
 interface UpgradeEventSource {
   readonly subscribe: (subscriber: (event: UpgradeEvent) => void) => () => void;
   readonly emit: (event: UpgradeEvent) => void;
@@ -195,7 +199,7 @@ describe("agent WebSocket runtime", () => {
     const logs: string[] = [];
     const runtime = makeRuntime(logs);
 
-    runtime.start({ centerUrl: "ws://center.test/agent?token=xyz", env: {} });
+    runtime.start({ centerUrl: "ws://center.test/agent?token=xyz", env: agentEnv() });
     const socket = socketAt(0);
     socket.open();
 
@@ -207,7 +211,7 @@ describe("agent WebSocket runtime", () => {
   test("appends CENTER_TOKEN when the URL has no token", () => {
     const runtime = makeRuntime([]);
 
-    runtime.start({ centerUrl: "ws://center.test/agent", env: { CENTER_TOKEN: "from-env" } });
+    runtime.start({ centerUrl: "ws://center.test/agent", env: agentEnv({ CENTER_TOKEN: "from-env" }) });
 
     expect(socketAt(0).url).toBe("ws://center.test/agent?token=from-env");
   });
@@ -220,7 +224,7 @@ describe("agent WebSocket runtime", () => {
 
     runtime.start({
       centerUrl: `ws://center.test/agent?token=abc&ca=${encoded}`,
-      env: {},
+      env: agentEnv(),
     });
     const socket = socketAt(0);
     socket.open();
@@ -235,7 +239,7 @@ describe("agent WebSocket runtime", () => {
 
     runtime.start({
       centerUrl: "ws://center.test/agent",
-      env: { CENTER_CA_CERT: "/path/to/ca.pem" },
+      env: agentEnv({ CENTER_CA_CERT: "/path/to/ca.pem" }),
     });
 
     expect(logs.some((m) => m.includes("partial mTLS"))).toBe(true);
@@ -247,7 +251,7 @@ describe("agent WebSocket runtime", () => {
     const logs: string[] = [];
     const runtime = makeRuntime(logs);
 
-    runtime.start({ centerUrl: "ws://center.test/agent", env: {} });
+    runtime.start({ centerUrl: "ws://center.test/agent", env: agentEnv() });
 
     expect(logs.some((m) => m.includes("partial mTLS"))).toBe(false);
     expect(FakeWebSocket.instances).toHaveLength(1);
@@ -261,7 +265,7 @@ describe("agent WebSocket runtime", () => {
 
     runtime.start({
       centerUrl: `ws://center.test/agent?token=abc&ca=${encoded}`,
-      env: {},
+      env: agentEnv(),
     });
 
     expect(logs.some((m) => m.includes("partial mTLS"))).toBe(false);
@@ -269,9 +273,9 @@ describe("agent WebSocket runtime", () => {
     expect(FakeWebSocket.instances[0]!.options).toEqual({ tls: { ca: pem } });
   });
 
-  test("sends hello with the configured agent identity on open", () => {
+  test("sends hello with the configured workstation name on open", () => {
     const runtime = makeRuntime([]);
-    runtime.start({ centerUrl: "ws://center.test/agent", env: { AGENT_ID: "agent-7" } });
+    runtime.start({ centerUrl: "ws://center.test/agent", env: { WORKSTATION_NAME: "agent-7" } });
 
     const socket = socketAt(0);
     socket.open();
@@ -283,9 +287,34 @@ describe("agent WebSocket runtime", () => {
     expect(runtime.getState()).toBe("connected");
   });
 
+  test("accepts legacy AGENT_ID as the hello identity", () => {
+    const runtime = makeRuntime([]);
+    runtime.start({ centerUrl: "ws://center.test/agent", env: { AGENT_ID: "agent-legacy" } });
+
+    const socket = socketAt(0);
+    socket.open();
+
+    expect(envelopeAt(socket, 0)).toMatchObject({
+      type: MESSAGE_TYPES.hello,
+      payload: { agent_id: "agent-legacy", protocol_version: 1 },
+    });
+  });
+
+  test("refuses to connect without WORKSTATION_NAME instead of using the container hostname", () => {
+    const logs: string[] = [];
+    const runtime = makeRuntime(logs);
+
+    runtime.start({ centerUrl: "ws://center.test/agent", env: {} });
+
+    expect(runtime.getState()).toBe("disconnected");
+    expect(runtime.getLastError()).toContain("WORKSTATION_NAME is not set");
+    expect(FakeWebSocket.instances).toHaveLength(0);
+    expect(logs.some((message) => message.includes("WORKSTATION_NAME is not set"))).toBe(true);
+  });
+
   test("gates heartbeats until hello_ack and sends collected status afterward", async () => {
     const runtime = makeRuntime([]);
-    runtime.start({ centerUrl: "ws://center.test/agent", env: {} });
+    runtime.start({ centerUrl: "ws://center.test/agent", env: agentEnv() });
     const socket = socketAt(0);
     socket.open();
 
@@ -305,7 +334,7 @@ describe("agent WebSocket runtime", () => {
   test("removes a heartbeat correlation after the first acknowledgement", async () => {
     const logs: string[] = [];
     const runtime = makeRuntime(logs);
-    runtime.start({ centerUrl: "ws://center.test/agent", env: {} });
+    runtime.start({ centerUrl: "ws://center.test/agent", env: agentEnv() });
     const socket = socketAt(0);
     socket.open();
     socket.message(buildHelloAck(envelopeAt(socket, 0).id));
@@ -324,7 +353,7 @@ describe("agent WebSocket runtime", () => {
   test("routes command envelopes to the injected dispatcher", () => {
     const handled: Envelope[] = [];
     const runtime = makeRuntime([], handled);
-    runtime.start({ centerUrl: "ws://center.test/agent", env: {} });
+    runtime.start({ centerUrl: "ws://center.test/agent", env: agentEnv() });
     const socket = socketAt(0);
     socket.open();
     socket.message(buildHelloAck(envelopeAt(socket, 0).id));
@@ -338,7 +367,7 @@ describe("agent WebSocket runtime", () => {
   test("forwards upgrade events after hello_ack and detaches after a terminal event", () => {
     const source = createUpgradeEventSource();
     const runtime = makeRuntime([], [], { subscribeUpgrade: source.subscribe });
-    runtime.start({ centerUrl: "ws://center.test/agent", env: {} });
+    runtime.start({ centerUrl: "ws://center.test/agent", env: agentEnv() });
     const socket = socketAt(0);
     socket.open();
     const running: UpgradeEvent = {
@@ -378,7 +407,7 @@ describe("agent WebSocket runtime", () => {
   test("reuses one upgrade bridge across reconnect and sends through the current socket", () => {
     const source = createUpgradeEventSource();
     const runtime = makeRuntime([], [], { subscribeUpgrade: source.subscribe });
-    runtime.start({ centerUrl: "ws://center.test/agent", env: {} });
+    runtime.start({ centerUrl: "ws://center.test/agent", env: agentEnv() });
     const first = socketAt(0);
     first.open();
     first.message(buildHelloAck(envelopeAt(first, 0).id));
@@ -417,7 +446,7 @@ describe("agent WebSocket runtime", () => {
   test("reconnects after close and resets backoff only after a successful handshake", () => {
     const logs: string[] = [];
     const runtime = makeRuntime(logs);
-    runtime.start({ centerUrl: "ws://center.test/agent", env: {} });
+    runtime.start({ centerUrl: "ws://center.test/agent", env: agentEnv() });
     const first = socketAt(0);
     first.open();
     first.closeFromCenter();
@@ -436,7 +465,7 @@ describe("agent WebSocket runtime", () => {
 
   test("stop clears heartbeat and reconnect timers", async () => {
     const runtime = makeRuntime([]);
-    runtime.start({ centerUrl: "ws://center.test/agent", env: {} });
+    runtime.start({ centerUrl: "ws://center.test/agent", env: agentEnv() });
     const socket = socketAt(0);
     socket.open();
     socket.message(buildHelloAck(envelopeAt(socket, 0).id));
@@ -456,7 +485,7 @@ describe("agent WebSocket runtime", () => {
 
   test("stop closes an active socket and remains idempotent", () => {
     const runtime = makeRuntime([]);
-    runtime.start({ centerUrl: "ws://center.test/agent", env: {} });
+    runtime.start({ centerUrl: "ws://center.test/agent", env: agentEnv() });
     const socket = socketAt(0);
     socket.open();
 
@@ -468,7 +497,7 @@ describe("agent WebSocket runtime", () => {
 
   test("records the last WebSocket error", () => {
     const runtime = makeRuntime([]);
-    runtime.start({ centerUrl: "ws://center.test/agent", env: {} });
+    runtime.start({ centerUrl: "ws://center.test/agent", env: agentEnv() });
     const socket = socketAt(0);
     socket.open();
 

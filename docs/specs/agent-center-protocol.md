@@ -29,7 +29,7 @@
 
 | type | 方向 | payload | 用途 |
 |---|---|---|---|
-| `hello` | A→C | `{agent_id, protocol_version: 1}` | 連線後第一個訊息 |
+| `hello` | A→C | `{agent_id, protocol_version: 1}` | 連線後第一個訊息;`agent_id` 取 `WORKSTATION_NAME`(舊值相容 `AGENT_ID`,不用容器 hostname;皆未設定則不連線) |
 | `hello_ack` | C→A | `{}` | **必須**在第一個訊息回;否則 agent 斷線重連 |
 | `heartbeat` | A→C | StatusReport(§5) | 每 60s 一次 |
 | `ack` | A→C | `{status, message, started_at, finished_at, data?}` | command 執行結果(`data` 為可選欄位,目前僅 `gh.auth.start` 與 `agent-models.set` 使用) |
@@ -56,7 +56,7 @@
 | `providers.key.delete` | `{"provider", "keyId", "mode"?}` | 刪除 key;刪到 active 時 promote 下一把,或(最後一把)移除 auth entry + restart;先 ack `"deleting provider key"` 再 ack 結果 |
 | `providers.key.update-note` | `{"provider", "keyId", "note"}` | 只更新 registry note,不 restart;先 ack `"updating provider key note"` 再 ack 結果 |
 | `secrets.set` | `{"key", "value"}` — `key` ∈ `ADMIN_PASSWORD` \| `OPENCHAMBER_UI_PASSWORD` \| `OPENCODE_SERVER_PASSWORD` | 寫入 env;ack message 含 activation(`immediate` / `restart_required`),**不自行 restart**;單次 ack |
-| `ssh.key.add` | `{"name"?, "keyType"? ("ed25519"\|"rsa"), "passphrase"?}` | 於 ai-dev home 產生 key pair 並註冊 ssh-agent;`name` 僅允許 `[A-Za-z0-9][A-Za-z0-9._-]*`;單次 ack |
+| `ssh.key.add` | `{"name"?, "keyType"? ("ed25519"\|"rsa"), "passphrase"?}` | 於 ai-dev home 產生 key pair 並註冊 ssh-agent;`name` 僅允許 `[A-Za-z0-9][A-Za-z0-9._-]*` 且不得為保留檔名或 `.pub` 結尾;省略 `name` 時預設 `WORKSTATION_NAME`(無效時 `id_ed25519`);新 key comment 為 `<WORKSTATION_NAME>@ai-engkit`(加用途 key 為 `<WORKSTATION_NAME>-<用途>@ai-engkit`);同名已存在不覆蓋,回 ack failure;單次 ack |
 | `ssh.key.delete` | `{"name"}` | 移除 key pair + 登出 ssh-agent;單次 ack |
 | `ssh.key.list` | `{}` (query) | 回 result:`[{name, type, fingerprint}]` — 不含 key 內容 |
 | `git.config.set` | `{"key", "value"}` | `git config --global` 寫入(如 `user.name`/`user.email`);單次 ack |

@@ -31,6 +31,24 @@ The ai-engkit-v2 startup flow automatically reloads existing private keys with a
 empty passphrase into ssh-agent after container restart. Passphrase-protected
 keys are intentionally skipped and must be added interactively.
 
+### Key naming and overwrite safety
+
+Keys generated through the Admin **SSH Keys** page or the `ssh.key.add` agent
+command follow the workstation identity:
+
+- The first generated key defaults to `WORKSTATION_NAME` (for example
+  `~/.ssh/jonathan`); additional keys need a purpose name such as
+  `jonathan-github`. The public-key comment is `<name>@ai-engkit`.
+- Name collisions are rejected before `ssh-keygen` runs — an existing private or
+  public key is never overwritten. Delete the old key first or choose another
+  name.
+- Reserved SSH metadata names (`config`, `known_hosts`, `known_hosts.old`,
+  `authorized_keys`, `authorized_keys2`, `agent.env`) and names ending in `.pub`
+  are rejected for both creation and deletion.
+- Existing keys (including an NFS key such as `id_rsa`) are never renamed or
+  regenerated automatically. Identity binding for ai-nfs is by public-key
+  fingerprint and is not derived from the comment or filename.
+
 ### `gh` / `glab` CLI
 
 ```bash

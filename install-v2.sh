@@ -191,6 +191,55 @@ prompt_passwords() {
     prompt_password "ADMIN_PASSWORD" "Admin Dashboard password (required)" ""
 }
 
+WORKSTATION_NAME_RE='^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$'
+normalize_workstation_name() {
+    printf '%s' "$1" | tr '[:upper:]' '[:lower:]' \
+        | sed -E 's/[^a-z0-9-]+/-/g; s/-+/-/g; s/^-+//; s/-+$//' \
+        | cut -c1-32 | sed -E 's/-+$//'
+}
+
+prompt_workstation_name() {
+    header "4b. Workstation Name"
+    # Canonical human-readable identity for this workstation: Center agent_id,
+    # SSH key comment labels, and external ai-nfs / schedule mappings.
+    # Precedence: shell environment > existing $ENV_FILE > prompt suggestion.
+    local value="${WORKSTATION_NAME:-}" file_value="" legacy_value="" suggestion=""
+    file_value=$(grep -E '^WORKSTATION_NAME=' "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- || true)
+    case "$file_value" in
+        \"*\") file_value="${file_value:1:${#file_value}-2}" ;;
+        \'*\") file_value="${file_value:1:${#file_value}-2}" ;;
+    esac
+    if [ -n "$value" ]; then
+        [[ "$value" =~ $WORKSTATION_NAME_RE ]] \
+            || fail "WORKSTATION_NAME must use lowercase letters, digits and hyphens (1-32 chars, no leading/trailing hyphen): got '$value'"
+        set_env_value "WORKSTATION_NAME" "$value"
+        ok "WORKSTATION_NAME set to $value"
+        return 0
+    fi
+    if [ -n "$file_value" ] && [[ "$file_value" =~ $WORKSTATION_NAME_RE ]]; then
+        ok "WORKSTATION_NAME already set ($file_value)"
+        return 0
+    fi
+    if [ -n "$file_value" ]; then
+        warn "Existing WORKSTATION_NAME '$file_value' does not match the naming rule; choose a new name"
+    fi
+
+    legacy_value="${AGENT_ID:-}"
+    [ -z "$legacy_value" ] && legacy_value=$(grep -E '^AGENT_ID=' "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- || true)
+    suggestion=$(normalize_workstation_name "${legacy_value:-$(hostname -s 2>/dev/null || hostname 2>/dev/null || printf '')}")
+    [ -z "$suggestion" ] && suggestion="workstation"
+
+    if ( : < /dev/tty ) 2>/dev/null; then
+        read -r -p "  Workstation name [$suggestion]: " value < /dev/tty || true
+        echo
+    fi
+    value="${value:-$suggestion}"
+    [[ "$value" =~ $WORKSTATION_NAME_RE ]] \
+        || fail "WORKSTATION_NAME must use lowercase letters, digits and hyphens (1-32 chars, no leading/trailing hyphen): got '$value'"
+    set_env_value "WORKSTATION_NAME" "$value"
+    ok "WORKSTATION_NAME set to $value"
+}
+
 prepare_volumes() {
     header "5. Preparing Host Directories"
     mkdir -p "./$BACKUP_DIR"; chmod 700 "./$BACKUP_DIR"; chown 1000:1000 "./$BACKUP_DIR" 2>/dev/null || true
@@ -291,6 +340,7 @@ main() {
     check_docker
     fetch_assets
     prompt_passwords
+    prompt_workstation_name
     prepare_volumes
     verify_bind_sources 1
     start_services

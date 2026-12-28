@@ -248,6 +248,15 @@ export function createAgentRuntime(overrides: Partial<AgentRuntimeDeps> = {}): A
   const connect = async (): Promise<void> => {
     const centerUrl = configuredCenterUrl;
     if (!active || connecting || socket !== null || centerUrl === null) return;
+    const agentId = resolveAgentId(configuredEnv);
+    if (agentId === null) {
+      active = false;
+      connecting = false;
+      state = "disconnected";
+      lastError = "WORKSTATION_NAME is not set; refusing to connect to Center";
+      log("warn", `Agent: ${lastError}`);
+      return;
+    }
     connecting = true;
     let registrationToken: string | null = null;
     let attemptSocket: AgentWebSocket | null = null;
@@ -306,7 +315,7 @@ export function createAgentRuntime(overrides: Partial<AgentRuntimeDeps> = {}): A
         connecting = false;
         state = "connected";
         log("info", `Agent: connected to ${redactedUrl.toString()}`);
-        sendEnvelope(target, buildHello(resolveAgentId(configuredEnv)));
+        sendEnvelope(target, buildHello(agentId));
       };
 
       target.onmessage = (event): void => {
@@ -384,6 +393,15 @@ export function createAgentRuntime(overrides: Partial<AgentRuntimeDeps> = {}): A
       if (centerUrl === undefined || centerUrl.trim() === "") {
         state = "disabled";
         log("info", "Agent: CENTER_URL not set, agent mode disabled");
+        return;
+      }
+      if (resolveAgentId(env) === null) {
+        active = false;
+        configuredCenterUrl = null;
+        configuredEnv = env;
+        state = "disconnected";
+        lastError = "WORKSTATION_NAME is not set; refusing to connect to Center";
+        log("warn", `Agent: ${lastError}`);
         return;
       }
       configuredCenterUrl = centerUrl;

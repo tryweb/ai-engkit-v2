@@ -15,7 +15,7 @@ test("P1 agent settings expose editable center fields and status", async ({ page
   await expect(page.locator("main h2")).toBeVisible();
   await expect(page.locator("#ag-CENTER_URL")).toBeVisible();
   await expect(page.locator("#ag-CENTER_TOKEN")).toBeVisible();
-  await expect(page.locator("#ag-AGENT_ID")).toBeVisible();
+  await expect(page.locator("#ag-WORKSTATION_NAME")).toBeVisible();
   await expect(page.locator("#agent-state-badge")).toBeVisible();
 });
 

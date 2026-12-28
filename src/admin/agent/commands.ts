@@ -42,11 +42,14 @@ import {
 } from "../lib/projects";
 import {
   addKey as realSshAddKey,
+  buildSshKeyComment,
+  defaultSshKeyName,
   deleteKey as realSshDeleteKey,
   isValidKeyName,
   listKeys as realSshListKeys,
   type SshKey,
 } from "../lib/ssh-keys";
+import { resolveWorkstationName } from "../lib/workstation-name";
 import {
   applyActiveKey as realApplyActiveKey,
   clearProviderCache as realClearProviderCache,
@@ -149,7 +152,7 @@ export interface CommandDeps {
   waitForIdleSessions: () => Promise<IdleWaitOutcome>;
   gracefulRestartAiDev: () => Promise<{ success: boolean; message?: string }>;
   setSecret: (key: string, value: string) => ActivationStatus;
-  sshAddKey: (name: string, type: string, passphrase: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  sshAddKey: (name: string, type: string, passphrase: string, comment?: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   sshDeleteKey: (name: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   sshListKeys: () => Promise<SshKey[]>;
   gitSetConfig: (key: string, value: string) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -243,6 +246,7 @@ interface SshKeyAddPayload {
   name: string;
   keyType: "ed25519" | "rsa";
   passphrase: string;
+  comment?: string;
 }
 
 interface SshKeyDeletePayload {
@@ -396,13 +400,13 @@ function parseSshKeyAdd(payload: unknown): SshKeyAddPayload | null {
   if (!isRecord(payload)) return null;
   const name = payload["name"];
   if (name !== undefined && typeof name !== "string") return null;
-  const safeName = typeof name === "string" && name !== "" ? name : "id_ed25519";
-  if (!isValidKeyName(safeName)) return null;
+  const providedName = typeof name === "string" ? name.trim() : "";
+  if (providedName !== "" && !isValidKeyName(providedName)) return null;
   const keyType = payload["keyType"];
   if (keyType !== undefined && keyType !== "ed25519" && keyType !== "rsa") return null;
   const passphrase = payload["passphrase"];
   if (passphrase !== undefined && typeof passphrase !== "string") return null;
-  return { name: safeName, keyType: keyType === "rsa" ? "rsa" : "ed25519", passphrase: typeof passphrase === "string" ? passphrase : "" };
+  return { name: providedName, keyType: keyType === "rsa" ? "rsa" : "ed25519", passphrase: typeof passphrase === "string" ? passphrase : "" };
 }
 
 function parseSshKeyDelete(payload: unknown): SshKeyDeletePayload | null {
@@ -1533,7 +1537,7 @@ export function createCommandDispatcher(sender: CommandSender, deps: CommandDeps
 
   async function executeSshKeyAdd(env: Envelope, payload: SshKeyAddPayload): Promise<void> {
     await executeAction(env, async () => {
-      const result = await deps.sshAddKey(payload.name, payload.keyType, payload.passphrase);
+      const result = await deps.sshAddKey(payload.name, payload.keyType, payload.passphrase, payload.comment);
       if ("error" in result) return { ok: false, error: result.error };
       return { ok: true, message: `SSH key ${payload.name} added` };
     });
@@ -1959,12 +1963,19 @@ export function createCommandDispatcher(sender: CommandSender, deps: CommandDeps
         return;
       }
       case "ssh.key.add": {
-        const payload = parseSshKeyAdd(env.payload);
-        if (payload === null) {
+        const parsed = parseSshKeyAdd(env.payload);
+        if (parsed === null) {
           sendMalformed(env);
           return;
         }
-        void executeSshKeyAdd(env, payload);
+        const workstationName = resolveWorkstationName(deps.readEnv());
+        const keyName = parsed.name !== "" ? parsed.name : defaultSshKeyName(workstationName);
+        if (!isValidKeyName(keyName)) {
+          sendMalformed(env);
+          return;
+        }
+        const comment = buildSshKeyComment(workstationName, keyName);
+        void executeSshKeyAdd(env, { ...parsed, name: keyName, comment });
         return;
       }
       case "ssh.key.delete": {
@@ -2262,7 +2273,7 @@ export function createRealCommandDeps(
       return "error" in result ? { success: false, message: result.error } : { success: true };
     },
     setSecret: realSetSecretValue,
-    sshAddKey: realSshAddKey,
+    sshAddKey: (name, type, passphrase, comment) => realSshAddKey(name, type, passphrase, { comment }),
     sshDeleteKey: realSshDeleteKey,
     sshListKeys: realSshListKeys,
     gitSetConfig: realSetGlobalConfig,

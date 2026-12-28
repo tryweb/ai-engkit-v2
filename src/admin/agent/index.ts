@@ -45,7 +45,7 @@ export function stopAgent(): void {
 /**
  * Restart the singleton agent runtime with the current env-file configuration.
  * Merges /opt/ai-engkit/.env over process.env so vars edited in the admin UI
- * (CENTER_URL, AGENT_ID, mTLS paths, token) take effect without a container restart.
+ * (CENTER_URL, WORKSTATION_NAME / legacy AGENT_ID, mTLS paths, token) take effect without a container restart.
  */
 export function reloadAgent(): AgentStatus {
   const mergedEnv: Record<string, string | undefined> = { ...process.env, ...readEnvFile() };

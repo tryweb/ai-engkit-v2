@@ -177,6 +177,8 @@ Copy `.env.example` to `.env` when configuring a checkout manually for productio
 | `APT_PACKAGES` | unset | Extra apt packages installed at startup |
 | `BREW_PACKAGES` | `"go"` in example | Extra Homebrew packages installed at startup |
 | `BUN_PACKAGES` | `pyright @biomejs/biome @biomejs/cli-linux-x64 typescript@5.8.3` in example | Extra global bun packages installed at startup |
+| `WORKSTATION_NAME` | unset (installer prompts; required when Center is enabled) | Unique human-readable workstation name — Center `agent_id`, SSH key comment label and external ai-nfs/schedule key (`lowercase letters, digits and hyphens`, 1–32 chars) |
+| `AGENT_ID` | unset | Legacy alias for `WORKSTATION_NAME`; migrated when Center settings are saved |
 | `CENTER_URL` | unset | WebSocket URL for center-agent remote management |
 | `CENTER_TOKEN` | unset | Registration token for center authentication |
 

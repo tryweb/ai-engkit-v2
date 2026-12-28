@@ -24,7 +24,7 @@ The agent SHALL register with the Center Server by connecting to the configured 
 
 ### Requirement: Agent identifies itself with a hello handshake
 
-After the authenticated connection is established, the agent SHALL send a `hello` message as its first message, carrying `agent_id` and `protocol_version`. The agent SHALL NOT send heartbeats or commands until the Center Server acknowledges with `hello_ack`. The `agent_id` SHALL come from the `AGENT_ID` environment variable, falling back to the container hostname when unset.
+After the authenticated connection is established, the agent SHALL send a `hello` message as its first message, carrying `agent_id` and `protocol_version`. The agent SHALL NOT send heartbeats or commands until the Center Server acknowledges with `hello_ack`. The `agent_id` SHALL come from the `WORKSTATION_NAME` environment variable, falling back to the legacy `AGENT_ID` environment variable when `WORKSTATION_NAME` is unset or empty. The container hostname SHALL NOT be used as a fallback. When neither variable is set, the agent SHALL stay disconnected with a clear error instead of connecting.
 
 #### Scenario: Hello is the first message on connect
 - **WHEN** the authenticated WebSocket connection opens
@@ -33,9 +33,10 @@ After the authenticated connection is established, the agent SHALL send a `hello
 - **AND** no heartbeat or other message is sent before the `hello_ack`
 
 #### Scenario: agent_id resolution
-- **WHEN** `AGENT_ID` is set
+- **WHEN** `WORKSTATION_NAME` is set
 - **THEN** the hello carries that value as `agent_id`
-- **AND** when `AGENT_ID` is unset, the container hostname is used instead
+- **AND** when `WORKSTATION_NAME` is unset or empty and legacy `AGENT_ID` is set, the hello carries the `AGENT_ID` value instead
+- **AND** when both are unset or empty, the container hostname is NOT used and the agent does not connect
 
 #### Scenario: Center acknowledges the registration
 - **WHEN** the Center Server accepts the hello

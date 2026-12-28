@@ -1,4 +1,4 @@
-import { hostname } from "node:os";
+import { resolveWorkstationName } from "../lib/workstation-name";
 import { extractTokenFromUrl } from "./protocol";
 
 /** Resolve a registration token from the center URL or environment. */
@@ -9,9 +9,12 @@ export function resolveRegistrationToken(
   return extractTokenFromUrl(centerUrl) ?? env["CENTER_TOKEN"] ?? null;
 }
 
-/** Resolve the stable agent identifier for protocol messages. */
-export function resolveAgentId(env: Record<string, string | undefined>): string {
-  return env["AGENT_ID"] || hostname();
+/**
+ * Resolve the workstation identity sent as `agent_id` during the hello handshake.
+ * Never falls back to the container hostname (which changes on container recreate).
+ */
+export function resolveAgentId(env: Record<string, string | undefined>): string | null {
+  return resolveWorkstationName(env);
 }
 
 /** Redact a registration token before including it in logs. */

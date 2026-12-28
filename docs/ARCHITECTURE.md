@@ -253,7 +253,8 @@ The Admin API upgrade path (`POST /api/upgrade`) is version-gated to the V2 majo
 | `BUN_PACKAGES` | `pyright @biomejs/biome @biomejs/cli-linux-x64 typescript@5.8.3` | Extra bun packages installed at container start (lives in container layer — reinstalls on recreate) |
 | `CENTER_URL` | *(empty — disabled)* | WebSocket URL of the AI-EngKit-Manager center |
 | `CENTER_TOKEN` | *(empty)* | Registration token for center authentication |
-| `AGENT_ID` | *(auto-generated)* | Agent identifier sent during handshake |
+| `WORKSTATION_NAME` | *(unset)* | Unique human-readable workstation name (`lowercase letters, digits and hyphens`, 1–32 chars). Used as Center `agent_id`, SSH key comment label, and external ai-nfs/schedule key. Required when `CENTER_URL` is set; the container hostname is never used as a fallback |
+| `AGENT_ID` | *(unset — legacy)* | Legacy alias for `WORKSTATION_NAME`; still read for compatibility and migrated on Center settings save |
 | `CENTER_TLS_CA` | *(empty)* | Path to CA PEM for mTLS to center |
 | `CENTER_TLS_CERT` | *(empty)* | Path to client cert PEM for mTLS |
 | `CENTER_TLS_KEY` | *(empty)* | Path to client key PEM for mTLS |

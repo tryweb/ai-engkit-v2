@@ -1,16 +1,25 @@
 import { Hono } from "hono";
 import { existsSync, unlinkSync, writeFileSync } from "node:fs";
 import { readEnvFile, upsertEnvVar, deleteEnvVar } from "../lib/env";
+import {
+  isValidWorkstationName,
+  resolveWorkstationIdentity,
+  resolveWorkstationName,
+  WORKSTATION_NAME_RULE,
+} from "../lib/workstation-name";
 import { reloadAgent, getAgentStatus } from "../agent";
 import { extractCaFromUrl, extractTokenFromUrl } from "../agent/protocol";
 import { AgentSettingsPage, type AgentSettingsState } from "../views/agent";
 
-const AGENT_KEYS = ["CENTER_URL", "CENTER_TOKEN", "AGENT_ID", "CENTER_CA_CERT"] as const;
+const AGENT_KEYS = ["CENTER_URL", "CENTER_TOKEN", "WORKSTATION_NAME", "CENTER_CA_CERT"] as const;
+const AGENT_CONFIG_INPUT_KEYS = [...AGENT_KEYS, "AGENT_ID"] as const;
 const CENTER_CA_PATH = "/opt/ai-engkit/admin-data/center-ca.pem";
 
 export interface AgentConfigInput {
   CENTER_URL?: string;
   CENTER_TOKEN?: string;
+  WORKSTATION_NAME?: string;
+  /** Legacy alias accepted for backward compatibility; migrated to WORKSTATION_NAME. */
   AGENT_ID?: string;
   CENTER_CA_CERT?: string;
   [key: string]: unknown;
@@ -45,10 +54,15 @@ export function validateAgentConfig(input: unknown): string | null {
   }
   const record = input as Record<string, unknown>;
 
-  for (const key of AGENT_KEYS) {
+  for (const key of AGENT_CONFIG_INPUT_KEYS) {
     if (key in record && record[key] !== undefined && typeof record[key] !== "string") {
       return `${key} must be a string or omitted`;
     }
+  }
+
+  const workstationName = typeof record.WORKSTATION_NAME === "string" ? record.WORKSTATION_NAME.trim() : "";
+  if (workstationName !== "" && !isValidWorkstationName(workstationName)) {
+    return `WORKSTATION_NAME must use ${WORKSTATION_NAME_RULE}`;
   }
 
   const centerUrl = typeof record.CENTER_URL === "string" ? record.CENTER_URL.trim() : "";
@@ -90,9 +104,20 @@ export function applyAgentConfig(deps: AgentSettingsDeps, input: AgentConfigInpu
   if (token !== "") deps.upsert("CENTER_TOKEN", token);
   else deps.remove("CENTER_TOKEN");
 
-  const agentId = input.AGENT_ID?.trim() ?? "";
-  if (agentId !== "") deps.upsert("AGENT_ID", agentId);
-  else deps.remove("AGENT_ID");
+  const hasWorkstationInput = Object.prototype.hasOwnProperty.call(input, "WORKSTATION_NAME");
+  const hasLegacyInput = Object.prototype.hasOwnProperty.call(input, "AGENT_ID");
+  if (hasWorkstationInput || hasLegacyInput) {
+    const workstationName = typeof input.WORKSTATION_NAME === "string" ? input.WORKSTATION_NAME.trim() : "";
+    const legacyName = typeof input.AGENT_ID === "string" ? input.AGENT_ID.trim() : "";
+    const resolvedName = workstationName !== "" ? workstationName : legacyName;
+    if (resolvedName !== "") {
+      deps.upsert("WORKSTATION_NAME", resolvedName);
+      deps.remove("AGENT_ID");
+    } else {
+      deps.remove("WORKSTATION_NAME");
+      deps.remove("AGENT_ID");
+    }
+  }
 
   if (embeddedCa !== null) {
     deps.writeCa(embeddedCa);
@@ -109,6 +134,38 @@ export function applyAgentConfig(deps: AgentSettingsDeps, input: AgentConfigInpu
   deps.reload();
 }
 
+function agentConfigView(env: Record<string, string>): Record<string, string> {
+  const identity = resolveWorkstationIdentity(env);
+  return {
+    CENTER_URL: env.CENTER_URL ?? "",
+    CENTER_TOKEN: env.CENTER_TOKEN ?? "",
+    WORKSTATION_NAME: identity.name ?? "",
+    CENTER_CA_CERT: env.CENTER_CA_CERT ?? "",
+  };
+}
+
+/** Effective values after applying a partial config payload to the current env. */
+export function effectiveAgentIdentity(
+  input: AgentConfigInput,
+  currentEnv: Record<string, string>,
+): { centerUrl: string; workstationName: string } {
+  const hasCenterUrl = Object.prototype.hasOwnProperty.call(input, "CENTER_URL");
+  const centerUrl = hasCenterUrl
+    ? (typeof input.CENTER_URL === "string" ? input.CENTER_URL.trim() : "")
+    : (currentEnv.CENTER_URL ?? "").trim();
+  const hasWorkstationInput = Object.prototype.hasOwnProperty.call(input, "WORKSTATION_NAME");
+  const hasLegacyInput = Object.prototype.hasOwnProperty.call(input, "AGENT_ID");
+  let workstationName = resolveWorkstationName(currentEnv) ?? "";
+  if (hasWorkstationInput) {
+    const value = typeof input.WORKSTATION_NAME === "string" ? input.WORKSTATION_NAME.trim() : "";
+    const legacyValue = hasLegacyInput && typeof input.AGENT_ID === "string" ? input.AGENT_ID.trim() : "";
+    workstationName = value !== "" ? value : legacyValue;
+  } else if (hasLegacyInput) {
+    workstationName = typeof input.AGENT_ID === "string" ? input.AGENT_ID.trim() : "";
+  }
+  return { centerUrl, workstationName };
+}
+
 export function createAgentSettingsRoutes(deps: AgentSettingsDeps): Hono {
   const agent = new Hono();
 
@@ -116,13 +173,18 @@ export function createAgentSettingsRoutes(deps: AgentSettingsDeps): Hono {
     const body: unknown = await c.req.json().catch(() => null);
     const error = validateAgentConfig(body);
     if (error !== null) return c.json({ error }, 400);
+    const input = (body ?? {}) as AgentConfigInput;
+    const identity = effectiveAgentIdentity(input, deps.readEnv());
+    if (identity.centerUrl !== "" && identity.workstationName === "") {
+      return c.json({ error: "WORKSTATION_NAME is required when CENTER_URL is set" }, 400);
+    }
 
-    applyAgentConfig(deps, (body ?? {}) as AgentConfigInput);
+    applyAgentConfig(deps, input);
     const env = deps.readEnv();
     return c.json({
       ok: true,
       agent_status: deps.status(),
-      agent_config: Object.fromEntries(AGENT_KEYS.map((key) => [key, env[key] ?? ""])),
+      agent_config: agentConfigView(env),
     });
   });
 
@@ -132,6 +194,7 @@ export function createAgentSettingsRoutes(deps: AgentSettingsDeps): Hono {
 
   agent.get("/agent", (c) => {
     const env = deps.readEnv();
+    const identity = resolveWorkstationIdentity(env);
     const centerUrl = env.CENTER_URL ?? "";
     const token = env.CENTER_TOKEN ?? extractTokenFromUrl(centerUrl) ?? "";
     if (centerUrl !== "") {
@@ -144,7 +207,8 @@ export function createAgentSettingsRoutes(deps: AgentSettingsDeps): Hono {
     return c.html(
       AgentSettingsPage({
         status: deps.status(),
-        env: Object.fromEntries(AGENT_KEYS.map((key) => [key, env[key] ?? ""])),
+        env: agentConfigView(env),
+        identity,
       }),
     );
   });

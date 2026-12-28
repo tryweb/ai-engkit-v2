@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import { hostname } from "node:os";
 import { redactTokenForLogging, resolveAgentId, resolveRegistrationToken } from "./auth";
 
 describe("agent authentication", () => {
@@ -23,13 +22,21 @@ describe("agent authentication", () => {
     expect(resolveRegistrationToken("not a url", {})).toBeNull();
   });
 
-  it("uses a configured non-empty agent id", () => {
+  it("uses WORKSTATION_NAME as the agent id", () => {
+    expect(resolveAgentId({ WORKSTATION_NAME: "jonathan" })).toBe("jonathan");
+  });
+
+  it("accepts legacy AGENT_ID when WORKSTATION_NAME is absent", () => {
     expect(resolveAgentId({ AGENT_ID: "agent-12" })).toBe("agent-12");
   });
 
-  it("falls back to the hostname for an absent or empty agent id", () => {
-    expect(resolveAgentId({})).toBe(hostname());
-    expect(resolveAgentId({ AGENT_ID: "" })).toBe(hostname());
+  it("prefers WORKSTATION_NAME over legacy AGENT_ID", () => {
+    expect(resolveAgentId({ WORKSTATION_NAME: "jonathan", AGENT_ID: "agent-12" })).toBe("jonathan");
+  });
+
+  it("does not fall back to the hostname for an absent or empty identity", () => {
+    expect(resolveAgentId({})).toBeNull();
+    expect(resolveAgentId({ AGENT_ID: "", WORKSTATION_NAME: "" })).toBeNull();
   });
 
   it("redacts registration tokens for logging", () => {

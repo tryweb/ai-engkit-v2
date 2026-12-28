@@ -279,7 +279,7 @@ The `secrets.set` command SHALL write one of the environment-schema password key
 
 ### Requirement: SSH key commands manage keys in the ai-dev home
 
-The `ssh.key.add` command SHALL carry `name`, `keyType` (`"ed25519"` or `"rsa"`, defaulting to `"ed25519"`), and an optional `passphrase`, and SHALL generate an SSH key pair in the ai-dev home directory (default name `id_ed25519`) using the same commands the local SSH Keys page runs, and SHALL register the new key with the SSH agent. The `ssh.key.delete` command SHALL carry a `name` and SHALL remove the named key pair from disk and drop it from the SSH agent. The `ssh.key.list` query SHALL return existing keys as `{ name, type, fingerprint }` without private or public key content. A name containing path separators or shell-active characters SHALL be rejected with `error` `malformed_command` before any filesystem change. The ack SHALL report success or the underlying command failure.
+The `ssh.key.add` command SHALL carry optional `name`, `keyType` (`"ed25519"` or `"rsa"`, defaulting to `"ed25519"`), and optional `passphrase`, and SHALL generate an SSH key pair in the ai-dev home directory using the same commands the local SSH Keys page runs, and SHALL register the new key with the SSH agent. When `name` is omitted or empty, the key SHALL use `WORKSTATION_NAME` when it is a valid key name, otherwise `id_ed25519`. New keys SHALL carry the public-key comment `<WORKSTATION_NAME>@ai-engkit` for the primary key (`<WORKSTATION_NAME>-<purpose>@ai-engkit` for an additional key) when `WORKSTATION_NAME` is set. An existing key name SHALL NOT be overwritten: the command SHALL fail with an ack `status: "failure"` and a message stating that the key already exists and must be deleted first or given another name. The `ssh.key.delete` command SHALL carry a `name` and SHALL remove the named key pair from disk and drop it from the SSH agent. The `ssh.key.list` query SHALL return existing keys as `{ name, type, fingerprint }` without private or public key content. A name containing path separators or shell-active characters, or a reserved SSH metadata name (`config`, `known_hosts`, `known_hosts.old`, `authorized_keys`, `authorized_keys2`, `agent.env`, or a `.pub` suffix), SHALL be rejected with `error` `malformed_command` before any filesystem change. The ack SHALL report success or the underlying command failure.
 
 #### Scenario: add an ed25519 key
 - **WHEN** a `ssh.key.add` command with no `keyType` is received
@@ -293,8 +293,17 @@ The `ssh.key.add` command SHALL carry `name`, `keyType` (`"ed25519"` or `"rsa"`,
 - **AND** an `ack` reporting success is sent
 
 #### Scenario: add rejects an unsafe key name
-- **WHEN** a `ssh.key.add` or `ssh.key.delete` command carries a name with path separators or shell-active characters
+- **WHEN** a `ssh.key.add` or `ssh.key.delete` command carries a name with path separators, shell-active characters, a reserved SSH metadata name, or a `.pub` suffix
 - **THEN** no key is created or removed and an `error` (`malformed_command`) is sent
+
+#### Scenario: add refuses to overwrite an existing key
+- **WHEN** a `ssh.key.add` command targets a name whose private or public key file already exists
+- **THEN** the existing key pair is left unchanged and an `ack` with `status: "failure"` states that the key already exists and the caller must choose another name or delete it first
+
+#### Scenario: add defaults the name and labels the comment
+- **WHEN** a `ssh.key.add` command omits `name` and `WORKSTATION_NAME` is `jonathan`
+- **THEN** the generated key pair uses the name `jonathan`
+- **AND** its public-key comment is `jonathan@ai-engkit`
 
 #### Scenario: delete a key
 - **WHEN** a `ssh.key.delete` command names an existing key

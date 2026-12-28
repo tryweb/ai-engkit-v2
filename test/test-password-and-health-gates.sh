@@ -34,6 +34,7 @@ trap 'rm -rf "$WORK"' EXIT
 {
     sed -n '/^set_env_value()/,/^}/p' "$PROJECT_DIR/install-v2.sh"
     sed -n '/^prompt_passwords()/,/^}/p' "$PROJECT_DIR/install-v2.sh"
+    sed -n '/^WORKSTATION_NAME_RE=/p; /^normalize_workstation_name()/,/^}/p; /^prompt_workstation_name()/,/^}/p' "$PROJECT_DIR/install-v2.sh"
 } > "$WORK/prompts.sh"
 {
     sed -n '/^warn_default_passwords()/,/^}/p' "$PROJECT_DIR/upgrade-v2.sh"
@@ -74,6 +75,18 @@ case "$2" in
             prompt_passwords
         echo "---ENVFILE---"
         cat "$ENV_FILE" ;;
+    workstation-from-env)
+        printf 'ADMIN_PASSWORD=x\n' > "$ENV_FILE"
+        WORKSTATION_NAME=jonathan-198 prompt_workstation_name ;;
+    workstation-from-legacy-suggestion)
+        printf 'ADMIN_PASSWORD=x\n' > "$ENV_FILE"
+        WORKSTATION_NAME= AGENT_ID='My_Station.01' prompt_workstation_name ;;
+    workstation-existing)
+        printf 'WORKSTATION_NAME=jonathan\n' > "$ENV_FILE"
+        WORKSTATION_NAME= prompt_workstation_name ;;
+    workstation-invalid-env)
+        printf 'ADMIN_PASSWORD=x\n' > "$ENV_FILE"
+        WORKSTATION_NAME='Bad Name' prompt_workstation_name ;;
     *) echo "unknown case $2" >&2; exit 2 ;;
 esac
 RUNNER
@@ -156,6 +169,35 @@ if run_notty custom-file-values > "$WORK/out4.log" 2>&1 \
 else
     fail "custom file passwords rejected (see log)"
     cat "$WORK/out4.log"
+fi
+
+# --- installer prompt: workstation name ---
+if run_notty workstation-from-env > "$WORK/out-ws1.log" 2>&1 \
+    && grep -qx 'WORKSTATION_NAME=jonathan-198' "$WORK/sandbox.env"; then
+    pass "WORKSTATION_NAME from environment is persisted to .env"
+else
+    fail "WORKSTATION_NAME from environment was not persisted"
+    cat "$WORK/out-ws1.log"
+fi
+if run_notty workstation-from-legacy-suggestion > "$WORK/out-ws2.log" 2>&1 \
+    && grep -qx 'WORKSTATION_NAME=my-station-01' "$WORK/sandbox.env"; then
+    pass "WORKSTATION_NAME suggestion is normalized from legacy AGENT_ID without a tty"
+else
+    fail "WORKSTATION_NAME suggestion was not normalized/persisted"
+    cat "$WORK/out-ws2.log"
+fi
+if run_notty workstation-existing > "$WORK/out-ws3.log" 2>&1 \
+    && grep -qx 'WORKSTATION_NAME=jonathan' "$WORK/sandbox.env" \
+    && grep -Fq 'already set' "$WORK/out-ws3.log"; then
+    pass "existing valid WORKSTATION_NAME is kept without prompting"
+else
+    fail "existing WORKSTATION_NAME was not kept"
+    cat "$WORK/out-ws3.log"
+fi
+if run_notty workstation-invalid-env > "$WORK/out-ws4.log" 2>&1; then
+    fail "invalid WORKSTATION_NAME must fail closed"
+else
+    pass "invalid WORKSTATION_NAME fails closed"
 fi
 
 # --- upgrade warning ---

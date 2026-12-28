@@ -49,7 +49,7 @@ interface Fixture {
   setUpgradeRunning: (running: boolean) => void;
   cacheClears: () => number;
   secretSets: Array<[string, string]>;
-  sshAdds: Array<{ name: string; type: string; passphrase: string }>;
+  sshAdds: Array<{ name: string; type: string; passphrase: string; comment?: string }>;
   sshDeletes: string[];
   gitConfigSets: Array<[string, string]>;
   ghDeviceStarts: () => number;
@@ -152,7 +152,7 @@ function createFixture(overrides: Partial<CommandDeps> = {}): Fixture {
   const idleWaits: string[] = [];
   const gracefulRestarts: string[] = [];
   const secretSets: Array<[string, string]> = [];
-  const sshAdds: Array<{ name: string; type: string; passphrase: string }> = [];
+  const sshAdds: Array<{ name: string; type: string; passphrase: string; comment?: string }> = [];
   const sshDeletes: string[] = [];
   const gitConfigSets: Array<[string, string]> = [];
   const glabAdds: Array<{ hostname: string; token: string }> = [];
@@ -260,8 +260,8 @@ function createFixture(overrides: Partial<CommandDeps> = {}): Fixture {
         secretSets.push([key, value]);
         return key === "ADMIN_PASSWORD" ? "immediate" : "restart_required";
       },
-      sshAddKey: async (name: string, type: string, passphrase: string) => {
-        sshAdds.push({ name, type, passphrase });
+      sshAddKey: async (name: string, type: string, passphrase: string, comment?: string) => {
+        sshAdds.push({ name, type, passphrase, comment });
         return { ok: true };
       },
       sshDeleteKey: async (name: string) => {
@@ -1960,12 +1960,41 @@ describe("query result contracts", () => {
     dispatcher.handle(commandEnvelope("ssh-add-1", { type: "ssh.key.add", name: "deploy", keyType: "ed25519" }));
     await flushAsyncWork();
 
-    expect(fixture.sshAdds).toEqual([{ name: "deploy", type: "ed25519", passphrase: "" }]);
+    expect(fixture.sshAdds).toEqual([{ name: "deploy", type: "ed25519", passphrase: "", comment: undefined }]);
     expect(fixture.sent[0]).toMatchObject({
       type: MESSAGE_TYPES.ack,
       id: "ssh-add-1",
       payload: { status: "success", message: "SSH key deploy added" },
     });
+  });
+
+  test("ssh.key.add defaults to WORKSTATION_NAME and labels the key comment with it", async () => {
+    const fixture = createFixture({ readEnv: () => ({ WORKSTATION_NAME: "jonathan" }) });
+    const dispatcher = createCommandDispatcher(fixture.sender, fixture.deps);
+
+    dispatcher.handle(commandEnvelope("ssh-add-default", { type: "ssh.key.add" }));
+    await flushAsyncWork();
+
+    expect(fixture.sshAdds).toEqual([
+      { name: "jonathan", type: "ed25519", passphrase: "", comment: "jonathan@ai-engkit" },
+    ]);
+    expect(fixture.sent[0]).toMatchObject({
+      type: MESSAGE_TYPES.ack,
+      id: "ssh-add-default",
+      payload: { status: "success", message: "SSH key jonathan added" },
+    });
+  });
+
+  test("ssh.key.add labels an additional key with workstation and purpose", async () => {
+    const fixture = createFixture({ readEnv: () => ({ WORKSTATION_NAME: "jonathan" }) });
+    const dispatcher = createCommandDispatcher(fixture.sender, fixture.deps);
+
+    dispatcher.handle(commandEnvelope("ssh-add-purpose", { type: "ssh.key.add", name: "github" }));
+    await flushAsyncWork();
+
+    expect(fixture.sshAdds).toEqual([
+      { name: "github", type: "ed25519", passphrase: "", comment: "jonathan-github@ai-engkit" },
+    ]);
   });
 
   test("ssh.key.add rejects an unsafe key name", async () => {
@@ -1980,6 +2009,38 @@ describe("query result contracts", () => {
       type: MESSAGE_TYPES.error,
       id: "ssh-bad",
       payload: { code: ERROR_CODES.malformed_command },
+    });
+  });
+
+  test("ssh.key.add rejects reserved ssh metadata names", async () => {
+    const fixture = createFixture({ readEnv: () => ({ WORKSTATION_NAME: "jonathan" }) });
+    const dispatcher = createCommandDispatcher(fixture.sender, fixture.deps);
+
+    dispatcher.handle(commandEnvelope("ssh-reserved", { type: "ssh.key.add", name: "config" }));
+    await flushAsyncWork();
+
+    expect(fixture.sshAdds).toEqual([]);
+    expect(fixture.sent[0]).toMatchObject({
+      type: MESSAGE_TYPES.error,
+      id: "ssh-reserved",
+      payload: { code: ERROR_CODES.malformed_command },
+    });
+  });
+
+  test("ssh.key.add reports a duplicate name failure without overwriting", async () => {
+    const fixture = createFixture({
+      readEnv: () => ({ WORKSTATION_NAME: "jonathan" }),
+      sshAddKey: async () => ({ ok: false, error: "SSH key jonathan already exists; choose another name or delete it first" }),
+    });
+    const dispatcher = createCommandDispatcher(fixture.sender, fixture.deps);
+
+    dispatcher.handle(commandEnvelope("ssh-dup", { type: "ssh.key.add" }));
+    await flushAsyncWork();
+
+    expect(fixture.sent[0]).toMatchObject({
+      type: MESSAGE_TYPES.ack,
+      id: "ssh-dup",
+      payload: { status: "failure", message: "SSH key jonathan already exists; choose another name or delete it first" },
     });
   });
 
