@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Fixed
+- Remove the duplicate Grype SARIF upload from the dependency-update workflow; CI's `scan-v2` job remains the sole owner of the GitHub Security tab (`sca-grype-v2`), so image findings are no longer counted twice.
+
 ## [2.2.13] - 2026-12-28
 
 ### Added

@@ -296,7 +296,7 @@ sequenceDiagram
    - 自上次 release 以來存在未釋出的非 chore/docs commit → 跳過 auto-release 並開 issue（避免把人類 commit 打包成 dependency-only patch release）
    - 任一失敗 → 開 issue
 
-> Grype 結果同時上傳到 GitHub Security tab，與 dependency graph 整合追蹤。
+> Grype 的 GitHub Security tab 結果由 CI 的 `scan-v2` job（`ci.yml`，category `sca-grype-v2`）統一上傳；`dependency-update.yml` 只做 critical CVE delta gate，不上傳 SARIF，避免同一批弱點被重複計數。
 
 ### 版本更新流程
 

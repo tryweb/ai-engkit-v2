@@ -307,6 +307,9 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # Job 3: Scan updated image
+  # Grype JSON scans feed the delta gate only. The Security tab is owned by
+  # ci.yml's scan-v2 job (category sca-grype-v2); uploading a second category
+  # here duplicates every image finding and doubles the open alert count.
   scan-updated-image:
     name: Scan Updated Image Delta
     needs: [check-versions, build-and-test]
@@ -317,7 +320,6 @@ jobs:
       new-critical-count: ${{ steps.compare.outputs.count }}
       new-critical-findings: ${{ steps.compare.outputs.findings }}
     permissions:
-      security-events: write
       contents: read
     steps:
       - name: Checkout
@@ -371,15 +373,6 @@ jobs:
           image: "ai-engkit:updated"
           output-format: json
           output-file: grype-updated-results.json
-          severity-cutoff: critical
-          fail-build: false
-
-      - name: Run Grype SARIF scan for updated image
-        uses: anchore/scan-action@v7
-        with:
-          image: "ai-engkit:updated"
-          output-format: sarif
-          output-file: grype-updated-results.sarif
           severity-cutoff: critical
           fail-build: false
 
@@ -440,13 +433,6 @@ jobs:
           echo "count=0" >> "$GITHUB_OUTPUT"
           echo "findings=" >> "$GITHUB_OUTPUT"
           echo "::notice::No new critical findings introduced relative to baseline image."
-
-      - name: Upload Grype results to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@v4
-        if: always()
-        with:
-          sarif_file: grype-updated-results.sarif
-          category: sca-grype-dependency-update
 
   # Job 4: Handle updates — PR, auto-release, or issue
   # ---------------------------------------------------------------------------

@@ -63,6 +63,22 @@ scanning alerts are ref-scoped — query the trial ref explicitly
 (`?ref=refs/heads/trial/opencode-v2`), otherwise the API returns only the
 default branch's alerts and the V2 findings look absent.
 
+## Duplicate SARIF Categories Double the Alert Count (verified 2026-12-29)
+
+Each distinct `upload-sarif` `category` on the same ref creates its own alert
+set, even for identical findings. When `dependency-update.yml` began succeeding
+on 2026-12-28, its `sca-grype-dependency-update` upload created a second copy
+of all 645 image findings, so the Security tab showed 1,290 open alerts
+(`sca-grype-v2` 645 + `sca-grype-dependency-update` 645). The release table
+showed 636 because it counts only Critical/High/Medium/Low from the Grype JSON
+report and omits 9 `Negligible` findings (which SARIF maps to `note`).
+
+The duplicate upload, SARIF scan step, and `security-events: write` permission
+were removed from `dependency-update.yml`. The 5 duplicate analyses were
+deleted through the analyses API (the last analysis needs
+`?confirm_delete=true`), which removed the 645 duplicate alerts and left only
+the `sca-grype-v2` set.
+
 ## Related Files
 
 - `Dockerfile` — V2-only cache cleanup after Admin package installation.
