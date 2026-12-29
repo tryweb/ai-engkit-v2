@@ -41,7 +41,7 @@ EXPECTED = {
     "dependency-update.yml": {
         "check-versions": {"contents": "read", "actions": "read"},
         "build-and-test": {"contents": "read", "packages": "write"},
-        "scan-updated-image": {"security-events": "write", "contents": "read"},
+        "scan-updated-image": {"contents": "read"},
         "handle-updates": {
             "contents": "write",
             "packages": "write",
@@ -168,6 +168,10 @@ dep_text = texts.get("dependency-update.yml", "")
 check(
     "cache-to: type=registry" in dep_text,
     "dependency-update.yml: buildx registry cache write missing",
+)
+check(
+    "upload-sarif" not in dep_text and "sca-grype-dependency-update" not in dep_text,
+    "dependency-update.yml: SARIF upload belongs to ci.yml scan-v2; a second category duplicates Security tab alerts",
 )
 
 # Scheduled GHCR prune workflow: must be scheduled + manually dispatchable,
