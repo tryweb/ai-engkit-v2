@@ -13,13 +13,22 @@ environment paths. It is auto-symlinked to the user config from
 
 - **No system Chrome** — only Playwright-bundled Chromium at `/ms-playwright/`
 - **No `npx`** — use `bunx` or `bun run` instead
-- **Subagents cannot use parent session's MCP server** — `skill_mcp` with
-  `mcp_name="playwright"` will fail because the underlying command is hardcoded
-  to `npx @playwright/mcp@latest` which is not in PATH
 - **DooD networking** — sibling containers are accessible via bridge gateway,
   not `localhost` (see `.opencode/AGENTS.md.default`)
 
-## How to Use (for subagents)
+## Prefer the session's Playwright MCP tools
+
+Use the tools exposed in the current session, including in subagents. If they
+are in Code Mode, use the `playwright` namespace inside `execute` and discover
+missing signatures with `search({ namespace: "playwright" })`. Use the exact
+call expression from the signature (it already starts with `tools.`), or use
+direct tools if that is how the session lists them.
+
+When the URL and checks are known, combine navigation and snapshot in one
+`execute` and return the relevant evidence. Inspect the page before choosing
+an uncertain target or performing a consequential action.
+
+## Standalone fallback when MCP tools are unavailable
 
 Write a standalone `.mjs` script, run it via `bun run`, save output to
 `.playwright-mcp/` in the workspace root, then delete the temp file.

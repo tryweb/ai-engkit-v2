@@ -128,6 +128,12 @@ exec playwright-mcp \
 - Main container integration suite: `128 passed, 0 failed, 0 skipped`.
 - MCP smoke test: JSON-RPC `browser_navigate` succeeds through `pw-mcp`
   using `/ms-playwright/chromium-1234/chrome-linux64/chrome`.
+- V2 Code Mode smoke (OpenCode 2.6.7, OpenChamber session): catalog search
+  found `browser_navigate` and `browser_snapshot`. One `execute` navigated to
+  a synthetic `data:` page and confirmed the expected heading in its snapshot.
+  A standalone CLI probe also succeeded with `PLAYWRIGHT_MCP_ISOLATED=true`
+  set only for that run. Concurrent MCP instances can contend for the default
+  Chromium profile.
 
 ## Related Files
 
@@ -140,25 +146,25 @@ exec playwright-mcp \
   binaries, wrapper installation, config routing, and MCP browser navigation
 - `docs/CHANGELOG.md` — `v0.17.0` entry documents the change
 
-## Subagent Usage (Standalone Mode)
+## V2 Session Tools and Standalone Fallback
 
-Subagents (Sisyphus-Junior, etc.) **cannot use the parent session's Playwright MCP
-server**. When a subagent loads `load_skills=["playwright"]`, the `skill_mcp` tool
-tries to launch its own MCP server via `npx @playwright/mcp@latest` — but this
-container has no `npx` (only `bunx`), so the connection fails. The built-in
-playwright skill's hardcoded `npx` command is not configurable.
+Use the Playwright MCP tools exposed in the **current session**, whether it is a
+main session or a subagent. The default V2 MCP configuration exposes them
+through Code Mode: use `execute` with the `playwright` namespace and discover
+missing signatures with `search({ namespace: "playwright" })`. If the session
+lists direct tools instead, follow those signatures. Do not assume a subagent
+shares the parent's tool catalog or browser state.
 
-> **Main agent (not a subagent) — use the MCP tools first.** The standalone-mode
-> restriction above applies **only** to `task()`-spawned subagents. The main agent
-> has the `playwright_browser_*` MCP tools directly available in-session and should
-> try them first (zero install, zero setup) — e.g. `playwright_browser_navigate`
-> against the target URL, then `playwright_browser_snapshot`. Fall back to the
-> standalone script below only when the MCP tools are absent.
+For a known target and check, combine navigation and snapshot and return only
+the relevant evidence. If the page determines the next action, inspect the
+snapshot before choosing it. Use the standalone example below when the MCP
+tools are unavailable.
+
 > For SPA targets (OpenChamber, OpenCode) use `waitUntil: 'domcontentloaded'` +
 > a short `waitForTimeout` — `'networkidle'` never settles because of SSE/websocket
 > streams. (Case: 2026-08-02 prod OpenChamber sync verification.)
 
-The correct pattern for subagents is **Direct Playwright API**:
+Standalone fallback using the **Direct Playwright API**:
 
 1. Write a standalone `.mjs` script that imports `playwright`
 2. Use the bundled Chromium at `/ms-playwright/chromium-<rev>/chrome-linux64/chrome`
