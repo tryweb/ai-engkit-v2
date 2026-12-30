@@ -1,7 +1,21 @@
 ## [Unreleased]
 
+
+## [2.2.14] - 2026-12-30
+
+### Added
+- Bump OpenCode CLI 2.6.7 → 2.7.0, lean-ctx 3.12.30 → 3.12.31, and OpenSpec 2.4.2 → 2.5.0.
+
 ### Fixed
 - Remove the duplicate Grype SARIF upload from the dependency-update workflow; CI's `scan-v2` job remains the sole owner of the GitHub Security tab (`sca-grype-v2`), so image findings are no longer counted twice.
+- Keep shared candidate package versions for concurrent dependency-update runs.
+
+### Documentation
+- Align MCP guidance with V2 Code Mode: update the Librarian URL-fetch fallback for OpenCode 2.7.0's Code Mode `fetch()` and record the plugin-review and Code Mode verification notes.
+
+### Changed
+- Upgrade OpenCode from 2.6.7 to 2.7.0.
+- Upgrade lean-ctx from 3.12.30 to 3.12.31.
 
 ## [2.2.13] - 2026-12-28
 
@@ -3074,7 +3088,8 @@
 
 ## Format
 
-[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.13...HEAD
+[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.14...HEAD
+[2.2.14]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.13...v2.2.14
 [2.2.13]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.12...v2.2.13
 [0.3.0]: https://github.com/tryweb/ai-engkit-v2/releases/tag/v0.3.0
 [0.3.3]: https://github.com/tryweb/ai-engkit-v2/compare/v0.3.0...v0.3.3
