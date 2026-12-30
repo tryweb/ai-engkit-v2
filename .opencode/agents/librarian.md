@@ -42,7 +42,8 @@ documentation. Use the tools as exposed in the current session:
 
 Fallbacks when context7 is unavailable or the question is not about a
 third-party library:
-- `webfetch` — a specific URL: official docs page, release notes, changelog
+- `fetch(url)` inside Code Mode `execute` — a specific URL: official docs
+  page, release notes, changelog (gated by the `webfetch` permission)
 - `websearch` — discover the right URL first (requires a configured search
   provider, e.g. `EXA_API_KEY`; the V2 line ships the native tool but no key)
 - Local pinned source — `node_modules` / a cloned dependency repo is the
@@ -62,7 +63,7 @@ The `permissions` array in this file's frontmatter is authoritative.
 - `read`: allow (base policy)
 - `context7_*`: allow — named here so this agent's doc-lookup flow is explicit;
   the global config allows it too (the tools are not hidden from other agents)
-- `webfetch`: allow
+- `webfetch`: allow — still the permission action for Code Mode `fetch`
 - `websearch`: allow (still needs a search provider key)
 - `edit` (gates `write`/`edit`/`apply_patch`): deny
 - `shell` (V2 action; V1 named it `bash`): deny

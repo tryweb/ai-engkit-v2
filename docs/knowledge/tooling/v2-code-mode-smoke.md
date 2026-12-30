@@ -52,6 +52,10 @@ already batches the calls.
   41,689 → 41,779 and 58,928 → 59,026 respectively. Wall time was
   11.0 → 15.5 s and 10.3 → 12.5 s. One sample per arm does not establish token
   savings or a latency effect; the baseline already batched the calls.
+- OpenCode 2.7.0 upgrade (2026-12-30): the standalone `webfetch` tool was
+  removed; web fetch is `fetch()` inside Code Mode, still gated by the
+  `webfetch` permission. `.opencode/agents/librarian.md` now names that form for
+  a specific URL instead of the removed tool.
 
 ## Related Files
 

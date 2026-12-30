@@ -78,6 +78,30 @@ When the Dockerfile pin moves, before promote:
   on a live session in the eval stack (stable `/api/session/{id}/wait`
   remains `404`, as before).
 
+### Addendum 2026-12-30 (OpenCode CLI 2.6.7 → 2.7.0 bump)
+
+- Release-note scan of upstream v2.7.0 (2026-12-29): the retry hook remains
+  documented as a session hook; `experimental.model.resolve` remains
+  experimental and same-provider-only; nothing indicates native Session
+  Goals/todo-store continuation now covers `m3-enforcer`. **Keep both
+  plugins** as the mechanism of record; no shrink/retire claim.
+- Upstream 2.7.0 changes checked against AI-EngKit: standalone `webfetch`
+  removed (`fetch()` in Code Mode, still gated by the `webfetch` permission)
+  → `.opencode/agents/librarian.md` URL-fetch guidance updated; `opencode api`
+  no longer appends a trailing newline on non-TTY output (Admin parses JSON
+  without relying on it); `subagent_join`, `codemode_shell_timeout`,
+  `opencode_api`, `compaction_jobs`, `litellm_gateways` graduated (no repo
+  experimental config); Git project IDs are normalized (sessions, automations,
+  saved permissions migrate automatically).
+- Plugin ABI: baked plugins rebuilt against `@opencode/plugin@2.7.0`; the
+  isolated candidate stack (OpenCode 2.7.0, lean-ctx 3.12.31, OpenSpec 2.5.0,
+  OpenChamber 2.12.1, Bun 1.5.0) loaded both (`setup start` logged on
+  fresh-location activation), had 5/5 MCP connected, passed admin integration
+  11/11, and a headless `opencode/big-pickle` smoke replied `OK`.
+- Final dev image (`43e3ad6fe623`): `test/test-v2.sh` exit 0,
+  `test/test-v2-admin-integration.sh` 11/11, host
+  `(cd src/admin && bun test --isolate)` 1612 pass / 10 skip / 0 fail.
+
 Until then: `b1-routing` and `m3-enforcer` remain the mechanism of record.
 Complexity hotspots (`handleFailure`, `handleIdle`) are refactoring debt to
 pay down opportunistically, not rewrite triggers.
