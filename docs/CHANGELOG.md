@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+### Changed
+- `enable-finalize-maintenance`: use VCS-neutral wording in the generated `finalize-maintenance` skill and bump the project skill to 1.1.1.
 
 ## [2.2.15] - 2027-01-02
 

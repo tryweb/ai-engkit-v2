@@ -225,13 +225,13 @@ copy_tool "$SCRIPT_DIR/workstation_schedule_audit.py" "$ROOT/scripts/workstation
 put "$ROOT/.opencode/skills/finalize-maintenance/SKILL.md" 1 <<'SKILL'
 ---
 name: finalize-maintenance
-description: 維護完成後標準作業：撰寫維護報告、提煉經驗至知識庫、提交至 GitLab。
+description: 維護完成後標準作業：撰寫維護報告、提煉經驗至知識庫、提交變更。
 ---
-<!-- skill-version: 1.1.0 -->
+<!-- skill-version: 1.1.1 -->
 
 # Finalize Maintenance
 
-維護工作完成後自動化產出維護報告、提煉可重用經驗、更新索引並提交至 GitLab。
+維護工作完成後自動化產出維護報告、提煉可重用經驗、更新索引並提交變更。
 
 ## 參考來源
 
@@ -352,7 +352,7 @@ ls docs/knowledge/maintenance/_template.md 2>/dev/null
 
 若 `docs/knowledge/patterns/README.md` 存在且 reusable=true，一併更新。
 
-### Step 5 — 提交至 GitLab
+### Step 5 — 提交變更
 
 ```bash
 git add docs/knowledge/
