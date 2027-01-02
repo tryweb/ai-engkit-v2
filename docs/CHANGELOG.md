@@ -3,6 +3,9 @@
 ### Fixed
 - `enable-finalize-maintenance`: stop flagging a schedule-less project that still carries the empty `scheduled-actions.md` template as a `register_invalid` audit warning; report it as an informational `register_unconfigured` finding while projects with schedules still require a valid register. Bump the generated `finalize-maintenance` project skill to 1.2.2.
 
+### Documentation
+- Document the post-upgrade convergence runbook for multi-workstation repos whose tracked generated maintenance files become dirty on every host after a skill version bump.
+
 
 ## [2.2.16] - 2027-01-02
 

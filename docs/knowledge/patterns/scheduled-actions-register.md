@@ -38,6 +38,30 @@
 - A project with no OpenChamber schedules whose register is still the empty template is reported as an informational `register_unconfigured` finding instead of a `register_invalid` audit warning (this keeps repos dogfooding the scaffold from showing a false warning); a project with schedules still requires a valid register.
 - Auto-upgrade overwrites only `SKILL.md` and the shared tools (`scripts/scheduled_register_check.py`, `scripts/workstation_schedule_audit.py`), and appends/refreshes the marker-managed routing block in `AGENTS.md` (other AGENTS.md content untouched); `todo-tracking.md` and `scheduled-actions.md` are maintained by the project and never overwritten. Admin project Maintenance disable removes the generated skill, shared tools, and routing block (deleting `AGENTS.md` when emptied) while preserving `docs/knowledge/maintenance/`; re-enable regenerates them.
 
+## Operational runbook — post-upgrade convergence on multi-workstation repos
+
+When the baked `finalize-maintenance` skill version bumps, every workstation's container start runs `bootstrap.sh --force` for each project that has the generated skill. That rewrites tracked generated files in each clone (`.opencode/skills/finalize-maintenance/SKILL.md`, `scripts/scheduled_register_check.py`, `scripts/workstation_schedule_audit.py`, and the `AGENTS.md` routing block), leaving each clone dirty with the same changes. On a repo used from several workstations (for example marketing on four hosts or ep-design on two), letting each host's daily git-sync commit and push that dirty state creates different commits for identical content and leaves branches diverged; the git-sync task stops on divergence.
+
+Converge the generated changes from one authoritative clone before the other hosts' git-sync schedules run:
+
+1. **Pick one authoritative clone** (normally the Primary workstation's clone), verify the generated files match the baked skill version (`bootstrap.sh --force <project>` if needed), inspect `git status --short`, and commit only the generated files:
+   ```bash
+   git add .opencode/skills/finalize-maintenance/SKILL.md \
+     scripts/scheduled_register_check.py scripts/workstation_schedule_audit.py \
+     AGENTS.md
+   git commit -m "chore(maintenance): 對齊 AI-EngKit <version> finalize-maintenance <skill-version> 與 routing note"
+   git push origin <default-branch>
+   ```
+   Never include unrelated local WIP in this commit.
+2. **Align every other clone of the same repo** after confirming its dirty files are only the same auto-upgrade-generated files:
+   ```bash
+   git fetch origin
+   git reset --hard origin/<default-branch>
+   ```
+   Do not let each workstation create its own commit for the same generated change. If a clone also has unrelated local work, preserve it first (backup branch and/or tar snapshot, or `git stash -u`), then align only after confirming no non-generated change would be lost.
+3. **Verify**: generated files are clean on all clones, project skill/tool versions match, and on the Primary run `python3 scripts/workstation_schedule_audit.py` (expect 0 warnings; `register_unconfigured` on schedule-less template projects is info only).
+4. **If daily git-sync already diverged**: stop automatic syncing on the affected hosts, keep a backup branch at each local commit, recreate the generated commit on the authoritative clone on top of the reconciled `origin/<branch>` (or reset there and re-apply the generated files), push, then reset the other clones to the pushed commit.
+
 ## Evidence
 
 - Everplast-IT: 12 SCH + 9 DUE, primary=`emma`, weekly Monday 08:30 `scheduled-register-check-weekly`; audit reported 0 warnings.

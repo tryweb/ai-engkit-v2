@@ -93,6 +93,7 @@ Workstation identity for multi-workstation projects (AI-EngKit runs per-workstat
 - Tells every fresh session to read `docs/knowledge/maintenance/scheduled-actions.md` and follow the four-piece standard before creating, changing, or disabling any OpenChamber schedule or host-cron time-bound job (primary-only `單機`/`DUE`, per-workstation slot table, `schedule.list` task IDs, no secrets in prompts, post-change validation). It also notes that a fresh scaffold must fill `Primary 工作站` and register at least one `SCH`/`DUE` row before validating, because an empty register exits 2.
 - Because auto-upgrade runs `bootstrap.sh --force`, a version bump refreshes the routing note in existing projects together with the skill and tools.
 - Admin project Maintenance disable removes the generated project skill, shared schedule tools, and routing block while preserving `docs/knowledge/maintenance/` user content; re-running this bootstrap regenerates the removed artifacts.
+- **Multi-workstation repos**: auto-upgrade dirties the same tracked generated files in every clone after a skill version bump. Converge from one authoritative clone (commit/push the generated files there, then `git fetch && git reset --hard origin/<default-branch>` on the other clones after confirming only generated files are dirty) before the other hosts' daily git-sync schedules run; see the `scheduled-actions-register` pattern doc for the full runbook.
 
 ---
 
