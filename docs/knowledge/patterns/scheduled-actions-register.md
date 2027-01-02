@@ -1,0 +1,55 @@
+# Cross-Workstation Standard for the Scheduled & Dated Actions Register (`scheduled-actions.md`)
+
+## Context
+
+- Each AI-EngKit project may have local OpenChamber schedules (`scheduledTasks` in `~/.config/openchamber/projects/path_<base64>.json`). These are **per-workstation, per-project** local state and are not committed to git; the same repository can be used from multiple workstations at once (for example four marketing hosts or two ep-design hosts).
+- The `docs/knowledge/maintenance/` directory created by `enable-finalize-maintenance` is the project maintenance skill area (git-versioned). This standard adds two living documents there: `todo-tracking.md` and `scheduled-actions.md`.
+
+## Problem
+
+- Schedules are scattered across per-host local state. Without a single register, the same schedule gets created twice (duplicate notifications and writes), nobody recreates an owner's schedule after a host swap or container rebuild, and one-time dated items (for example post-validation cleanup, certificate or evaluation-license expiry) are forgotten.
+- Different projects kept their per-workstation slot tables and stagger rules in different places (tooling docs vs maintenance directory), which drifts over time.
+
+## Solution
+
+1. **One register per project**, `docs/knowledge/maintenance/scheduled-actions.md`:
+   - Recurring tasks `SCH-###` (with `執行範圍`, `執行工作站`, check gate/notification, and review/retire conditions).
+   - Dated/one-time items `DUE-###` (due date, reminder lead days, execution entry point, completion criteria).
+   - `工作站時段登記表` (workstation slot table): cross-host slots for `每工作站` `SCH` schedules (for example daily git sync), at least 30 minutes apart for the same schedule; `DUE` rows do not use the slot table.
+   - `Primary 工作站` (primary workstation) with handover/retirement flow; `單機` schedules and `單機` DUE rows are created only on the primary workstation, while `每工作站` DUE rows use owner `各工作站` (due patrol and register checks still run only on the primary workstation).
+2. **Workstation label**: use AI-EngKit's existing workstation identity `WORKSTATION_NAME` (legacy `AGENT_ID`; the same source as Center `agent_id`, SSH key naming, and schedule keys, stable across container recreation). By convention it is the host's SSH private key filename (`emma`, `jade`, `samma`, `shawn`, `sales`, `design`). Only when unset, use the fallback `~/.config/opencode/skills/enable-finalize-maintenance/set-workstation-label.sh <label>`, which writes `~/.config/opencode/workstation.env`. Resolution precedence: `--workstation` → `WORKSTATION_LABEL` env → `WORKSTATION_NAME` → `AGENT_ID` → global `~/.config/opencode/workstation.env` or `~/.config/ai-engkit/workstation.env` → project `config/workstation.env` (legacy). Non-primary workstations skip automatically in `scheduled_register_check.py`.
+3. **Shared tools** shipped from the baked skill into project `scripts/`:
+   - `scheduled_register_check.py`: validates the register (scope/owner/primary/slot stagger) and buckets DUE items (T-30/T-14/T-7/T-1/OVERDUE); `--brief` is for OpenChamber `check` + `checkOnChange`; `--notify-discord` sends once via `config/scheduled-register.env` or `REGISTER_DISCORD_WEBHOOK`.
+   - `workstation_schedule_audit.py`: read-only workstation-level audit that scans all local OpenChamber project schedules and compares them with each project's register (unregistered schedules, owner mismatches, slot-time mismatches, missing check gates, cross-project time collisions).
+4. **`finalize-maintenance` Step 3.5**: after each maintenance session, update `todo-tracking.md` and `scheduled-actions.md` and run `scheduled_register_check.py --brief` to validate.
+
+## Why It Works
+
+- The register lives in git (intended to be shared across workstations), while schedules and task IDs stay local (not committed, no IDs recorded). The separation avoids overwrites and churn.
+- Scope/owner plus primary workstation and label precedence keep "run once on one host" and "run on every workstation" clearly separated, and the CLI can fail closed or skip directly.
+- The workstation audit adds the cross-project view that a per-project register cannot see (time collisions and unregistered schedules across projects on one host).
+
+## Side Effects / Tradeoffs
+
+- A workstation label must exist; without one, register checks exit 2 (fail-closed) instead of running on the wrong host.
+- The `scheduled-actions.md` template must have primary/column data filled in before validation passes; new projects have an empty table until the first time-bound item appears.
+- Schedules still need to be confirmed locally with `schedule.list`; a register row does not mean the local task is enabled (the audit catches that).
+- Auto-upgrade overwrites only `SKILL.md` and the shared tools (`scripts/scheduled_register_check.py`, `scripts/workstation_schedule_audit.py`); `todo-tracking.md` and `scheduled-actions.md` are maintained by the project and never overwritten.
+
+## Evidence
+
+- Everplast-IT: 12 SCH + 9 DUE, primary=`emma`, weekly Monday 08:30 `scheduled-register-check-weekly`; audit reported 0 warnings.
+- Backfill across marketing / ep-design / ep-design-ai-srv / 3dp-everplast: checked hosts `jade` / `samma` / `shawn` / `sales` / `design`; all schedules registered and slot tables consolidated into each project's `scheduled-actions.md`; workstation audit reported 0 warnings.
+- `test/test-maintenance-schedule-tools.py` covers register parsing/validation, due buckets, malformed OpenChamber state, slot-time comparison, disabled schedules, and notification error handling.
+
+## Related Files
+
+- `.opencode/baked-skills/enable-finalize-maintenance/bootstrap.sh`
+- `.opencode/baked-skills/enable-finalize-maintenance/scheduled_register_check.py`
+- `.opencode/baked-skills/enable-finalize-maintenance/workstation_schedule_audit.py`
+- `.opencode/baked-skills/enable-finalize-maintenance/set-workstation-label.sh`
+- `test/test-maintenance-schedule-tools.py`
+
+## Tags
+
+`maintenance`, `openchamber`, `schedule`, `multi-workstation`, `register`, `baked-skill`

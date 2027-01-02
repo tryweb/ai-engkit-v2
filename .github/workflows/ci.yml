@@ -117,6 +117,9 @@ jobs:
       - name: Deferred legacy config importer regression
         run: bash test/test-migrate-omo-to-native.sh
 
+      - name: Maintenance schedule tooling regression
+        run: PYTHONDONTWRITEBYTECODE=1 python3 test/test-maintenance-schedule-tools.py
+
       # buildx with a registry cache (not type=gha, which counts toward
       # Actions storage). Build args match docker-compose.dev.yml: only
       # AI_ENGKIT_VERSION is set; pin ARGs fall back to the Dockerfile.
