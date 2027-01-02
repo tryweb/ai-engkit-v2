@@ -2,7 +2,7 @@
 name: finalize-maintenance
 description: 維護完成後標準作業：撰寫維護報告、提煉經驗至知識庫、提交變更。
 ---
-<!-- skill-version: 1.2.1 -->
+<!-- skill-version: 1.2.2 -->
 
 # Finalize Maintenance
 
