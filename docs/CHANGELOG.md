@@ -1,7 +1,7 @@
 ## [Unreleased]
 
 ### Added
-- `enable-finalize-maintenance`: write an idempotent project-local `AGENTS.md` routing note (`<!-- scheduled-actions-routing -->` marker block) so fresh sessions read the schedule/dated-actions register and follow the four-piece schedule standard before creating or changing any schedule; `--force` refreshes the note in place and the `finalize-maintenance` project skill bumps to 1.2.0.
+- `enable-finalize-maintenance`: write an idempotent project-local `AGENTS.md` routing note (`<!-- scheduled-actions-routing -->` marker block) so fresh sessions read the schedule/dated-actions register and follow the four-piece schedule standard before creating, changing, or disabling any schedule; the note reminds a fresh scaffold to fill `Primary 工作站` and register at least one `SCH`/`DUE` row before validation (an empty register exits 2); `--force` refreshes the note in place and the `finalize-maintenance` project skill bumps to 1.2.1.
 
 ### Fixed
 - Complete the maintenance capability lifecycle: Admin project Maintenance disable now removes the generated project skill, shared schedule tools, and the `AGENTS.md` routing block (removing `AGENTS.md` when emptied) while preserving `docs/knowledge/maintenance/`; maintenance feature detection now keys on the generated skill marker; bootstrap repairs partial, duplicated, or out-of-order routing markers into a single block.
