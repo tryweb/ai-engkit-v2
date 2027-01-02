@@ -488,30 +488,60 @@ if [[ ! -f "$AGENTS_FILE" ]]; then
   printf '%s\n' "$ROUTING_BODY" > "$AGENTS_FILE"
   CREATED+=("$AGENTS_FILE")
 else
-  if grep -qF "$ROUTING_BEGIN" "$AGENTS_FILE" && grep -qF "$ROUTING_END" "$AGENTS_FILE"; then
-    # Refresh the note segment in place when --force; otherwise keep as-is.
-    if [[ "$FORCE" == "1" ]]; then
-      tmp="$(mktemp)"
-      awk -v begin="$ROUTING_BEGIN" -v end="$ROUTING_END" -v body="$ROUTING_BODY" '
-        BEGIN { in_note = 0 }
-        index($0, begin) && !in_note { print body; in_note = 1; next }
-        in_note && index($0, end) { in_note = 0; next }
-        in_note { next }
-        { print }
-      ' "$AGENTS_FILE" > "$tmp"
-      mv "$tmp" "$AGENTS_FILE"
-      CREATED+=("$AGENTS_FILE (routing note refreshed)")
-    else
-      SKIPPED+=("$AGENTS_FILE (routing note exists)")
-    fi
+  # Only a single exact-marker block counts as a healthy block. Exact line
+  # matching avoids treating an inline mention of a marker as the block.
+  begin_count="$(grep -cxF "$ROUTING_BEGIN" "$AGENTS_FILE" || true)"
+  end_count="$(grep -cxF "$ROUTING_END" "$AGENTS_FILE" || true)"
+  begin_line="$(grep -nxF "$ROUTING_BEGIN" "$AGENTS_FILE" | head -n1 | cut -d: -f1 || true)"
+  end_line="$(grep -nxF "$ROUTING_END" "$AGENTS_FILE" | head -n1 | cut -d: -f1 || true)"
+  valid_block=0
+  if [[ "$begin_count" == "1" && "$end_count" == "1" && -n "$begin_line" && -n "$end_line" && "$begin_line" -lt "$end_line" ]]; then
+    valid_block=1
+  fi
+
+  if [[ "$valid_block" == "1" && "$FORCE" != "1" ]]; then
+    SKIPPED+=("$AGENTS_FILE (routing note exists)")
+  elif [[ "$valid_block" == "1" ]]; then
+    # Refresh the note segment in place when --force.
+    tmp="$(mktemp)"
+    awk -v begin="$ROUTING_BEGIN" -v end="$ROUTING_END" -v body="$ROUTING_BODY" '
+      $0 == begin { print body; in_note = 1; next }
+      in_note && $0 == end { in_note = 0; next }
+      in_note { next }
+      { print }
+    ' "$AGENTS_FILE" > "$tmp"
+    mv "$tmp" "$AGENTS_FILE"
+    CREATED+=("$AGENTS_FILE (routing note refreshed)")
   else
-    # Pre-existing user content is preserved; note is appended exactly once.
-    if [[ -s "$AGENTS_FILE" ]]; then
-      printf '\n%s\n' "$ROUTING_BODY" >> "$AGENTS_FILE"
-    else
-      printf '%s\n' "$ROUTING_BODY" > "$AGENTS_FILE"
+    # Missing, partial, duplicated, or out-of-order markers: drop complete
+    # marker blocks and stray marker lines only (other content is preserved),
+    # then append exactly one current block.
+    tmp="$(mktemp)"
+    awk -v begin="$ROUTING_BEGIN" -v end="$ROUTING_END" '
+      { line[NR] = $0; if ($0 == begin) begins[++nb] = NR; if ($0 == end) ends[++ne] = NR }
+      END {
+        for (i = 1; i <= nb; i++) {
+          b = begins[i]; e = 0
+          for (j = 1; j <= ne; j++) {
+            if (ends[j] > b) { e = ends[j]; ends[j] = 0; break }
+          }
+          if (e == 0) { skip[b] = 1; continue }
+          for (k = b; k <= e; k++) skip[k] = 1
+        }
+        for (j = 1; j <= ne; j++) if (ends[j] > 0) skip[ends[j]] = 1
+        for (i = 1; i <= NR; i++) if (!(i in skip)) print line[i]
+      }
+    ' "$AGENTS_FILE" > "$tmp"
+    if grep -q '[^[:space:]]' "$tmp"; then
+      printf '\n' >> "$tmp"
     fi
-    CREATED+=("$AGENTS_FILE (routing note appended)")
+    printf '%s\n' "$ROUTING_BODY" >> "$tmp"
+    mv "$tmp" "$AGENTS_FILE"
+    if [[ "$begin_count" -gt 0 || "$end_count" -gt 0 ]]; then
+      CREATED+=("$AGENTS_FILE (routing note repaired)")
+    else
+      CREATED+=("$AGENTS_FILE (routing note appended)")
+    fi
   fi
 fi
 

@@ -894,6 +894,70 @@ describe("DELETE /api/projects/:name/features/:feature", () => {
       await f.cleanup();
     }
   });
+
+  test("disable maintenance removes generated artifacts and routing note but preserves docs", async () => {
+    const f = await fixture();
+    try {
+      const projectPath = join(f.workspaceRoot, "demo");
+      await mkdir(join(projectPath, ".opencode", "skills", "finalize-maintenance"), { recursive: true });
+      await writeFile(join(projectPath, ".opencode", "skills", "finalize-maintenance", "SKILL.md"), "# fm\n");
+      await mkdir(join(projectPath, "scripts"), { recursive: true });
+      await writeFile(join(projectPath, "scripts", "scheduled_register_check.py"), "# reg\n");
+      await writeFile(join(projectPath, "scripts", "workstation_schedule_audit.py"), "# audit\n");
+      await writeFile(join(projectPath, "scripts", "keep-me.py"), "# keep\n");
+      await mkdir(join(projectPath, "docs", "knowledge", "maintenance"), { recursive: true });
+      await writeFile(join(projectPath, "docs", "knowledge", "maintenance", "README.md"), "# reports\n");
+      await writeFile(
+        join(projectPath, "AGENTS.md"),
+        "# My project\n\n<!-- scheduled-actions-routing -->\nnote\n<!-- /scheduled-actions-routing -->\n",
+      );
+
+      const app = appFor(f, realCommand());
+      const res = await requestDelete(app, "demo", "maintenance");
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ ok: true });
+
+      const content = await readFile(join(projectPath, "AGENTS.md"), "utf8");
+      expect(content).toContain("# My project");
+      expect(content).not.toContain("scheduled-actions-routing");
+      const skill = await shellCommand(`test -e "${join(projectPath, ".opencode", "skills", "finalize-maintenance")}" && echo exists || echo gone`);
+      expect(skill.stdout.trim()).toBe("gone");
+      const regTool = await shellCommand(`test -e "${join(projectPath, "scripts", "scheduled_register_check.py")}" && echo exists || echo gone`);
+      expect(regTool.stdout.trim()).toBe("gone");
+      const auditTool = await shellCommand(`test -e "${join(projectPath, "scripts", "workstation_schedule_audit.py")}" && echo exists || echo gone`);
+      expect(auditTool.stdout.trim()).toBe("gone");
+      const keep = await shellCommand(`test -e "${join(projectPath, "scripts", "keep-me.py")}" && echo exists || echo gone`);
+      expect(keep.stdout.trim()).toBe("exists");
+      const docs = await readFile(join(projectPath, "docs", "knowledge", "maintenance", "README.md"), "utf8");
+      expect(docs).toContain("# reports");
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  test("disable maintenance removes a lone routing note and empty AGENTS.md", async () => {
+    const f = await fixture();
+    try {
+      const projectPath = join(f.workspaceRoot, "demo");
+      await mkdir(join(projectPath, "docs", "knowledge", "maintenance"), { recursive: true });
+      await writeFile(join(projectPath, "docs", "knowledge", "maintenance", "README.md"), "# reports\n");
+      await writeFile(
+        join(projectPath, "AGENTS.md"),
+        "<!-- scheduled-actions-routing -->\nnote\n<!-- /scheduled-actions-routing -->\n",
+      );
+
+      const app = appFor(f, realCommand());
+      const res = await requestDelete(app, "demo", "maintenance");
+      expect(res.status).toBe(200);
+
+      const agents = await shellCommand(`test -e "${join(projectPath, "AGENTS.md")}" && echo exists || echo gone`);
+      expect(agents.stdout.trim()).toBe("gone");
+      const docs = await shellCommand(`test -e "${join(projectPath, "docs", "knowledge", "maintenance", "README.md")}" && echo exists || echo gone`);
+      expect(docs.stdout.trim()).toBe("exists");
+    } finally {
+      await f.cleanup();
+    }
+  });
 });
 
 describe("POST /api/projects/leanctx/repair", () => {

@@ -35,8 +35,9 @@ replaced:
    template. V2 note names native subagents for isolated hunters/verifiers
    and documents the container `node` (Bun shim) validator invocation.
 4. **Disable is true deletion** (skill tree + note segment; `AGENTS.md`
-   removed when emptied). Do not copy the knowledge/maintenance no-op —
-   those guard user content, while this tree is 100% upstream-regenerable.
+   removed when emptied). Do not copy the knowledge no-op — it guards user
+   content, while this tree is 100% upstream-regenerable. Maintenance follows
+   the same generated-artifact cleanup but preserves its docs tree.
 5. **Admin capability syncs four places**: `PROJECT_FEATURES` in
    `lib/projects.ts`, marker detection in `lib/projects-overview.ts`
    (`.opencode/skills/security-audit/SKILL.md`), route types + features

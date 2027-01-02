@@ -481,6 +481,33 @@ class TestBootstrapAgentsRouting(unittest.TestCase):
         self.assertIn("## User notes\n\nalways keep", refreshed)
         self.assertEqual(self._markers(), (1, 1))
 
+    def test_partial_or_out_of_order_markers_are_repaired_to_one_block(self):
+        agents = self.proj / "AGENTS.md"
+        agents.write_text(
+            "# My project\n\n" + self.BEGIN + "\nSTALE-BODY\n# Tail note\n",
+            encoding="utf-8",
+        )
+        result = self._run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("routing note repaired", result.stdout)
+        text = agents.read_text(encoding="utf-8")
+        self.assertIn("# My project", text)
+        self.assertIn("# Tail note", text)
+        self.assertEqual(self._markers(), (1, 1))
+
+    def test_duplicate_blocks_collapse_to_one(self):
+        agents = self.proj / "AGENTS.md"
+        block = self.BEGIN + "\nSTALE-BODY\n" + self.END + "\n"
+        agents.write_text("# My project\n" + block + "\n## Between\n" + block, encoding="utf-8")
+        result = self._run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("routing note repaired", result.stdout)
+        text = agents.read_text(encoding="utf-8")
+        self.assertIn("# My project", text)
+        self.assertIn("## Between", text)
+        self.assertNotIn("STALE-BODY", text)
+        self.assertEqual(self._markers(), (1, 1))
+
 
 if __name__ == "__main__":
     unittest.main()

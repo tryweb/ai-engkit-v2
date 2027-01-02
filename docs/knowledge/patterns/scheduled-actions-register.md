@@ -35,7 +35,7 @@
 - A workstation label must exist; without one, register checks exit 2 (fail-closed) instead of running on the wrong host.
 - The `scheduled-actions.md` template must have primary/column data filled in before validation passes; new projects have an empty table until the first time-bound item appears.
 - Schedules still need to be confirmed locally with `schedule.list`; a register row does not mean the local task is enabled (the audit catches that).
-- Auto-upgrade overwrites only `SKILL.md` and the shared tools (`scripts/scheduled_register_check.py`, `scripts/workstation_schedule_audit.py`), and appends/refreshes the marker-managed routing block in `AGENTS.md` (other AGENTS.md content untouched); `todo-tracking.md` and `scheduled-actions.md` are maintained by the project and never overwritten.
+- Auto-upgrade overwrites only `SKILL.md` and the shared tools (`scripts/scheduled_register_check.py`, `scripts/workstation_schedule_audit.py`), and appends/refreshes the marker-managed routing block in `AGENTS.md` (other AGENTS.md content untouched); `todo-tracking.md` and `scheduled-actions.md` are maintained by the project and never overwritten. Admin project Maintenance disable removes the generated skill, shared tools, and routing block (deleting `AGENTS.md` when emptied) while preserving `docs/knowledge/maintenance/`; re-enable regenerates them.
 
 ## Evidence
 

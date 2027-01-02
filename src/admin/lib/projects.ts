@@ -338,8 +338,8 @@ export async function disableProjectFeature(
       // True deletion: the tree is 100% upstream-owned and rebuildable via
       // bootstrap.sh. Remove the skill tree, then strip the routing-note
       // segment from AGENTS.md; delete AGENTS.md when the note was its only
-      // content. (Do NOT copy the knowledge/maintenance no-op — those guard
-      // user content, while this tree is regenerable.)
+      // content. (Do NOT copy the knowledge no-op — it guards user content,
+      // while this tree is regenerable.)
       cmd = `rm -rf ${PROJECT_ROOT}/.opencode/skills/security-audit && `
         + `if [ -f ${PROJECT_ROOT}/AGENTS.md ]; then `
         + `awk 'BEGIN{p=1} /<!-- security-audit-routing -->/{p=0;next} /<!-- \\/security-audit-routing -->/{if(p==0){p=1;next}} p' ${PROJECT_ROOT}/AGENTS.md > ${PROJECT_ROOT}/AGENTS.md.tmp && `
@@ -347,8 +347,20 @@ export async function disableProjectFeature(
         + `if [ ! -s ${PROJECT_ROOT}/AGENTS.md ] || ! grep -q '[^[:space:]]' ${PROJECT_ROOT}/AGENTS.md; then rm -f ${PROJECT_ROOT}/AGENTS.md; fi; `
         + `fi`;
       break;
-    case "knowledge":
     case "maintenance":
+      // Remove the installer-owned artifacts (generated skill, shared tools,
+      // and AGENTS.md routing note) while preserving the project's
+      // docs/knowledge/maintenance/ content. Re-enabling via bootstrap.sh
+      // regenerates the removed artifacts.
+      cmd = `rm -rf ${PROJECT_ROOT}/.opencode/skills/finalize-maintenance && `
+        + `rm -f ${PROJECT_ROOT}/scripts/scheduled_register_check.py ${PROJECT_ROOT}/scripts/workstation_schedule_audit.py && `
+        + `if [ -f ${PROJECT_ROOT}/AGENTS.md ]; then `
+        + `awk 'BEGIN{p=1} /<!-- scheduled-actions-routing -->/{p=0;next} /<!-- \\/scheduled-actions-routing -->/{if(p==0){p=1;next}} p' ${PROJECT_ROOT}/AGENTS.md > ${PROJECT_ROOT}/AGENTS.md.tmp && `
+        + `mv ${PROJECT_ROOT}/AGENTS.md.tmp ${PROJECT_ROOT}/AGENTS.md; `
+        + `if [ ! -s ${PROJECT_ROOT}/AGENTS.md ] || ! grep -q '[^[:space:]]' ${PROJECT_ROOT}/AGENTS.md; then rm -f ${PROJECT_ROOT}/AGENTS.md; fi; `
+        + `fi`;
+      break;
+    case "knowledge":
     case "openspec":
       return { ok: true };
     default:
