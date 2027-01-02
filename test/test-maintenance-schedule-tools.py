@@ -401,6 +401,73 @@ class TestAuditTolerance(unittest.TestCase):
         self._add_project("bad-reg", [], bad)
         self.assertIn("register_invalid", self._kinds(self._run()))
 
+    def test_json_reports_register_summary_items_and_finding_projects(self):
+        reg_text = _register(
+            "jade",
+            [
+                _sch_row("SCH-001", "job-a", "單機", "jade", "啟用"),
+                _sch_row("SCH-002", "job-b", "單機", "jade", "停用"),
+            ],
+            [],
+            due_rows=[
+                "| DUE-001 | 清理 snapshots | 2027-01-08 | 14 | gate | `cleanup.py` | done | 單機 | jade | 排定 | src |",
+                "| DUE-002 | 已完成事項 | 2027-02-01 | 7 | - | manual | done | 單機 | jade | 已完成 | src |",
+            ],
+        )
+        self._add_project(
+            "p1",
+            [
+                ("job-a", {"kind": "daily", "times": ["00:30"]}, "true", True),
+                ("remind", {"kind": "once", "date": "2027-01-08", "time": "09:00"}, "", True),
+            ],
+            reg_text,
+        )
+        result = self._run()
+        proj = next(p for p in result["projects"] if p["path"].endswith("p1"))
+        reg_info = proj["register"]
+        self.assertEqual(reg_info["primary"], "jade")
+        self.assertEqual(reg_info["sch"], 2)
+        self.assertEqual(reg_info["due"], 2)
+        self.assertEqual(reg_info["active_sch"], 1)
+        self.assertEqual(reg_info["active_due"], 1)
+        self.assertEqual([item["id"] for item in reg_info["sch_items"]], ["SCH-001", "SCH-002"])
+        self.assertEqual(reg_info["sch_items"][0]["name"], "`job-a`")
+        self.assertEqual([item["id"] for item in reg_info["due_items"]], ["DUE-001"])
+        self.assertEqual(reg_info["due_items"][0]["date"], "2027-01-08")
+        self.assertEqual(reg_info["due_items"][0]["lead_days"], 14)
+        self.assertEqual({s["name"]: s["kind"] for s in proj["schedules"]}, {"job-a": "daily", "remind": "once"})
+        finding = next(w for w in result["warnings"] if w["kind"] == "unregistered")
+        self.assertEqual(finding["projects"], [proj["path"]])
+
+    def test_workspace_root_includes_projects_without_openchamber_state(self):
+        workspace = self.root / "workspace"
+        only = workspace / "only-project"
+        kb = only / "docs/knowledge/maintenance"
+        kb.mkdir(parents=True)
+        (kb / "scheduled-actions.md").write_text(_register("jade", [], []), encoding="utf-8")
+
+        without = audit.load_openchamber_projects(self.projects_dir)
+        self.assertNotIn(str(only), [p["path"] for p in without])
+        with_ws = audit.load_openchamber_projects(self.projects_dir, workspace)
+        self.assertIn(str(only), [p["path"] for p in with_ws])
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = audit.main([
+                "--projects-dir", str(self.projects_dir),
+                "--workspace-root", str(workspace),
+                "--workstation", "jade",
+                "--json",
+            ])
+        self.assertEqual(code, 0)
+        parsed = json.loads(out.getvalue())
+        entry = next(p for p in parsed["projects"] if p["path"] == str(only))
+        self.assertEqual(entry["register"], {"unconfigured": True})
+        self.assertIn(
+            "register_unconfigured",
+            [info["kind"] for info in parsed["infos"] if str(only) in info.get("projects", [])],
+        )
+
     def test_audit_notify_json_clean_and_failure_exit(self):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, {}, clear=True), \
@@ -481,7 +548,7 @@ class TestBootstrapAgentsRouting(unittest.TestCase):
         self.assertIn("至少一列", text)
         self.assertIn("exit 2", text)
         skill = (self.proj / ".opencode/skills/finalize-maintenance/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("<!-- skill-version: 1.2.2 -->", skill)
+        self.assertIn("<!-- skill-version: 1.2.3 -->", skill)
 
     def test_rerun_is_idempotent(self):
         self.assertEqual(self._run().returncode, 0)

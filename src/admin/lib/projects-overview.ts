@@ -1,6 +1,7 @@
 import { readDisabledProjects, type SettingsCommand } from "./openchamber-projects";
 import type { LeanCtxProjectStatus } from "./leanctx-project-status";
 import type { CodegraphStatus, ProjectToolStatusProvider } from "./project-tool-status";
+import type { ProjectScheduleStatus, ProjectScheduleStatusProvider } from "./schedule-status";
 
 export type ProjectCommand = SettingsCommand;
 
@@ -53,6 +54,8 @@ export interface ProjectOverview {
   leanctx?: LeanCtxProjectStatus | null;
   /** Present only when the caller supplies a tool status provider. */
   stats?: ProjectFeatureStats | null;
+  /** Present only when the caller supplies a schedule status provider. */
+  schedule?: ProjectScheduleStatus | null;
 }
 
 const projectDir = (workspaceRoot: string, name: string) => JSON.stringify(`${workspaceRoot}/${name}`);
@@ -183,6 +186,7 @@ export async function collectProjectOverviews(
   settingsPath: string,
   disabledPath: string,
   toolStatus?: ProjectToolStatusProvider,
+  scheduleStatus?: ProjectScheduleStatusProvider,
 ): Promise<ProjectOverview[]> {
   // settingsPath is part of the pinned read-path signature shared with the
   // agent query handler; the overview itself only needs the disabled list.
@@ -196,6 +200,14 @@ export async function collectProjectOverviews(
       leanCtxByRoot = await toolStatus.probeLeanCtx(projectRoots);
     } catch {
       leanCtxByRoot = new Map(projectRoots.map((root) => [root, null]));
+    }
+  }
+  let scheduleByRoot: Map<string, ProjectScheduleStatus | null> | undefined;
+  if (scheduleStatus !== undefined) {
+    try {
+      scheduleByRoot = await scheduleStatus.probe(projectRoots);
+    } catch {
+      scheduleByRoot = new Map(projectRoots.map((root) => [root, null]));
     }
   }
   const results = await Promise.allSettled(names.map(async (name) => {
@@ -225,6 +237,9 @@ export async function collectProjectOverviews(
       overview.codegraph = tools.codegraph;
       if (leanCtxByRoot !== undefined) overview.leanctx = leanCtxByRoot.get(`${workspaceRoot}/${name}`) ?? null;
       if (stats !== null) overview.stats = stats;
+    }
+    if (scheduleByRoot !== undefined) {
+      overview.schedule = scheduleByRoot.get(`${workspaceRoot}/${name}`) ?? null;
     }
     return overview;
   }));

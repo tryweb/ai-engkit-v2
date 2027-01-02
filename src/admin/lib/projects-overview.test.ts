@@ -12,6 +12,7 @@ import {
   type ProjectFeatures,
 } from "./projects-overview";
 import type { LeanCtxProjectStatus } from "./leanctx-project-status";
+import type { ProjectScheduleStatus, ProjectScheduleStatusProvider } from "./schedule-status";
 
 async function shellCommand(source: string): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   const process = Bun.spawn(["sh", "-c", source], { stdout: "pipe", stderr: "pipe" });
@@ -261,6 +262,104 @@ describe("collectProjectOverviews", () => {
       expect(byName.get("alpha")?.leanctx).toBeNull();
       expect(byName.get("beta")?.leanctx).toBeNull();
       expect(byName.get("alpha")?.features.knowledge).toBe(true);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  test("attaches a batched schedule projection once per overview", async () => {
+    const f = await fixture();
+    try {
+      const command = createCommand(f.workspaceRoot);
+      const calls: Array<readonly string[]> = [];
+      const schedule: ProjectScheduleStatus = {
+        workstation: "emma",
+        register: {
+          state: "valid",
+          primary: "emma",
+          error: null,
+          totalSch: 1,
+          activeSch: 1,
+          totalDue: 0,
+          activeDue: 0,
+          sch: [
+            { id: "SCH-001", name: "job-a", schedule: "每日 00:30", scope: "單機", owner: "emma", status: "啟用" },
+          ],
+          due: [],
+        },
+        local: {
+          total: 1,
+          enabled: 1,
+          disabled: 0,
+          tasks: [
+            { name: "job-a", summary: "daily 00:30", kind: "daily", enabled: true, hasCheck: true, nextRun: "2027-01-03 00:30" },
+          ],
+        },
+        warnings: [],
+        infos: [],
+      };
+      const scheduleStatus: ProjectScheduleStatusProvider = {
+        probe: async (roots) => {
+          calls.push(roots);
+          return new Map(roots.map((root) => [root, root.endsWith("/alpha") ? schedule : null]));
+        },
+        invalidate: () => {},
+      };
+
+      const overviews = await collectProjectOverviews(
+        command,
+        f.workspaceRoot,
+        f.settingsPath,
+        f.disabledPath,
+        undefined,
+        scheduleStatus,
+      );
+      const byName = new Map(overviews.map((o) => [o.name, o]));
+
+      expect(byName.get("alpha")?.schedule).toEqual(schedule);
+      expect(byName.get("beta")?.schedule).toBeNull();
+      expect(calls).toHaveLength(1);
+      expect([...calls[0]].sort()).toEqual([`${f.workspaceRoot}/alpha`, `${f.workspaceRoot}/beta`]);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  test("keeps projects with null schedule when the schedule probe rejects", async () => {
+    const f = await fixture();
+    try {
+      const scheduleStatus: ProjectScheduleStatusProvider = {
+        probe: async () => { throw new Error("schedule boom"); },
+        invalidate: () => {},
+      };
+      const overviews = await collectProjectOverviews(
+        createCommand(f.workspaceRoot),
+        f.workspaceRoot,
+        f.settingsPath,
+        f.disabledPath,
+        undefined,
+        scheduleStatus,
+      );
+      const byName = new Map(overviews.map((o) => [o.name, o]));
+      expect(byName.get("alpha")?.schedule).toBeNull();
+      expect(byName.get("beta")?.schedule).toBeNull();
+      expect(byName.get("alpha")?.features.knowledge).toBe(true);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  test("omits schedule when no schedule provider is supplied", async () => {
+    const f = await fixture();
+    try {
+      const overviews = await collectProjectOverviews(
+        createCommand(f.workspaceRoot),
+        f.workspaceRoot,
+        f.settingsPath,
+        f.disabledPath,
+      );
+      const alpha = overviews.find((o) => o.name === "alpha");
+      expect(alpha?.schedule).toBeUndefined();
     } finally {
       await f.cleanup();
     }

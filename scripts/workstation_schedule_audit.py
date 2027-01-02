@@ -19,7 +19,7 @@
   → 專案 `config/workstation.env`（相容）。
 
 Usage:
-  python3 scripts/workstation_schedule_audit.py [--projects-dir DIR] [--workstation LABEL] [--json]
+  python3 scripts/workstation_schedule_audit.py [--projects-dir DIR] [--workspace-root DIR] [--workstation LABEL] [--json]
 
 Exit code: 0 = 無 warning、1 = 有 warning、2 = 執行錯誤（含通知失敗）。
 本腳本唯讀，不修改任何檔案或排程。
@@ -110,11 +110,10 @@ def _daily_minutes(schedule: dict) -> list:
     return out
 
 
-def load_openchamber_projects(projects_dir: Path) -> list:
+def load_openchamber_projects(projects_dir: Path, workspace_root: Path | None = None) -> list:
     projects = []
-    if not projects_dir.is_dir():
-        return projects
-    for pf in sorted(projects_dir.glob("path_*.json")):
+    project_files = sorted(projects_dir.glob("path_*.json")) if projects_dir.is_dir() else []
+    for pf in project_files:
         path = _decode_project_path(pf.name)
         exists = Path(path).is_dir()
         try:
@@ -157,6 +156,7 @@ def load_openchamber_projects(projects_dir: Path) -> list:
                     "name": t.get("name") or "",
                     "enabled": bool(t.get("enabled")),
                     "schedule": sched,
+                    "kind": sched.get("kind") or "unknown",
                     "summary": _sched_summary(sched),
                     "has_check": bool(ex.get("check")),
                     "check_on_change": bool(ex.get("checkOnChange")),
@@ -168,6 +168,15 @@ def load_openchamber_projects(projects_dir: Path) -> list:
         if malformed:
             entry["error"] = f"{malformed} 筆 scheduledTasks 不是物件，已略過"
         projects.append(entry)
+    if workspace_root is not None and workspace_root.is_dir():
+        known = {p["path"] for p in projects}
+        for child in sorted(workspace_root.iterdir(), key=lambda item: item.name):
+            if child.name.startswith(".") or not child.is_dir():
+                continue
+            path = str(child)
+            if path in known:
+                continue
+            projects.append({"path": path, "exists": True, "schedules": []})
     return projects
 
 
@@ -180,13 +189,55 @@ def _fmt_next(ms) -> str:
         return "-"
 
 
+def _register_summary(due_rows: list, sch_rows: list, meta: dict) -> dict:
+    """Stable register projection for the Admin UI (no secrets, no raw cells)."""
+    active_sch = [r for r in sch_rows if (r.get("status") or "").strip() in reg.ACTIVE_SCH_STATUS]
+    active_due = [r for r in due_rows if (r.get("status") or "").strip() in reg.ACTIVE_DUE_STATUS]
+    active_due.sort(key=lambda r: (r["date"], r["id"]))
+    return {
+        "primary": meta.get("primary"),
+        "sch": len(sch_rows),
+        "due": len(due_rows),
+        "active_sch": len(active_sch),
+        "active_due": len(active_due),
+        "sch_items": [
+            {
+                "id": r["id"],
+                "name": r.get("name") or "",
+                "schedule": r.get("schedule") or "",
+                "scope": r.get("scope") or "",
+                "owner": r.get("owner") or "",
+                "status": r.get("status") or "",
+            }
+            for r in sch_rows
+        ],
+        "due_items": [
+            {
+                "id": r["id"],
+                "title": r.get("title") or "",
+                "date": r["date"].isoformat(),
+                "lead_days": r.get("lead_days"),
+                "scope": r.get("scope") or "",
+                "owner": r.get("owner") or "",
+                "status": r.get("status") or "",
+            }
+            for r in active_due
+        ],
+    }
+
+
 def audit(projects: list, label: str) -> dict:
     findings = []
     infos = []
     project_reports = []
 
-    def add(kind, project, message, severity="warning"):
-        entry = {"kind": kind, "project": project, "message": message}
+    def add(kind, project, message, severity="warning", projects=None):
+        entry = {
+            "kind": kind,
+            "project": project,
+            "projects": list(projects) if projects is not None else [str(project)],
+            "message": message,
+        }
         (findings if severity == "warning" else infos).append(entry)
 
     daily_times = []  # (project, name, minutes)
@@ -201,7 +252,14 @@ def audit(projects: list, label: str) -> dict:
             "schedule_count": len(scheds),
             "register": None,
             "schedules": [
-                {"name": s["name"], "summary": s["summary"], "enabled": s["enabled"], "has_check": s["has_check"], "next_run": _fmt_next(s["next_run"])}
+                {
+                    "name": s["name"],
+                    "summary": s["summary"],
+                    "kind": s.get("kind") or "unknown",
+                    "enabled": s["enabled"],
+                    "has_check": s["has_check"],
+                    "next_run": _fmt_next(s["next_run"]),
+                }
                 for s in scheds
             ],
         }
@@ -218,7 +276,7 @@ def audit(projects: list, label: str) -> dict:
                 due_rows, sch_rows, meta = reg.parse_register(reg_path.read_text(encoding="utf-8"))
                 reg.validate_register(due_rows, sch_rows, meta)
                 register_ok = True
-                report["register"] = {"primary": meta.get("primary"), "sch": len(sch_rows), "due": len(due_rows)}
+                report["register"] = _register_summary(due_rows, sch_rows, meta)
             except (OSError, reg.RegisterError) as exc:
                 # A project with no OpenChamber schedules that still ships the
                 # empty register template (for example an upstream repo
@@ -320,9 +378,9 @@ def audit(projects: list, label: str) -> dict:
                 f"{Path(p1).name}「{n1}」 vs {m2 // 60:02d}:{m2 % 60:02d} {Path(p2).name}「{n2}」"
             )
             if g1 and g2 and p1 != p2:
-                add("git_sync_collision", f"{p1} / {p2}", msg)
+                add("git_sync_collision", f"{p1} / {p2}", msg, projects=[p1, p2])
             else:
-                add("time_overlap_info", f"{p1} / {p2}", msg, severity="info")
+                add("time_overlap_info", f"{p1} / {p2}", msg, severity="info", projects=[p1, p2])
 
     return {"workstation": label, "projects": project_reports, "warnings": findings, "infos": infos}
 
@@ -379,9 +437,24 @@ def send_discord(webhook: str, embed: dict) -> "int | None":
         return None
 
 
+def _register_brief(register) -> str:
+    if not isinstance(register, dict):
+        return str(register)
+    if register.get("unconfigured"):
+        return "unconfigured"
+    if "error" in register:
+        return f"invalid: {register['error']}"
+    if "sch" in register:
+        active_sch = register.get("active_sch", register.get("sch"))
+        active_due = register.get("active_due", register.get("due"))
+        return f"primary={register.get('primary')} sch={active_sch}/{register.get('sch')} due={active_due}/{register.get('due')}"
+    return str(register)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Workstation-level OpenChamber schedule audit (read-only)")
     ap.add_argument("--projects-dir", default=str(DEFAULT_PROJECTS_DIR))
+    ap.add_argument("--workspace-root", help="also include workspace project directories that have no local OpenChamber state file")
     ap.add_argument("--workstation", help="override workstation label")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--notify-discord", action="store_true")
@@ -397,7 +470,8 @@ def main(argv=None) -> int:
         )
         return 2
     projects_dir = Path(args.projects_dir)
-    projects = load_openchamber_projects(projects_dir)
+    workspace_root = Path(args.workspace_root) if args.workspace_root else None
+    projects = load_openchamber_projects(projects_dir, workspace_root)
     result = audit(projects, label)
 
     if args.json:
@@ -407,7 +481,7 @@ def main(argv=None) -> int:
         print(f"Projects scanned: {len(result['projects'])}")
         for p in result["projects"]:
             reg_info = p.get("register")
-            reg_s = f"register={reg_info}" if reg_info else "register=MISSING"
+            reg_s = f"register={_register_brief(reg_info)}" if reg_info else "register=MISSING"
             print(f"  {p['path']}: schedules={p['schedule_count']} {reg_s}")
             for s in p["schedules"]:
                 print(f"    - {s['name']} | {s['summary']} | enabled={s['enabled']} check={s['has_check']} next={s['next_run']}")

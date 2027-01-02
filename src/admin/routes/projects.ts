@@ -7,6 +7,7 @@ import {
   parseLeanCtxRepairResult,
 } from "../lib/leanctx-project-status";
 import { createToolStatusProbe, type ProjectToolStatusProvider } from "../lib/project-tool-status";
+import { createScheduleStatusProbe, type ProjectScheduleStatusProvider } from "../lib/schedule-status";
 import type { ProjectOverview } from "../lib/projects-overview";
 import {
   checkFeature,
@@ -37,6 +38,8 @@ export interface ProjectRoutesOptions {
   workspaceRoot?: string;
   /** Test seam: inject a probe provider to stub codegraph/leanCTX status. */
   toolStatus?: ProjectToolStatusProvider;
+  /** Test seam: inject a schedule status provider. */
+  scheduleStatus?: ProjectScheduleStatusProvider;
 }
 
 const DEFAULT_WORKSPACE_ROOT = "/home/devuser/workspace";
@@ -52,6 +55,11 @@ export function createProjectRoutes(options: ProjectRoutesOptions = {}) {
   // One shared provider per app instance: its cache is reused across overview
   // requests and invalidated after project sync mutates the project set.
   const toolStatus = options.toolStatus ?? createToolStatusProbe({ command, workspaceRoot });
+  const scheduleStatus = options.scheduleStatus ?? createScheduleStatusProbe({ command, workspaceRoot });
+  const invalidateProjectCaches = (): void => {
+    toolStatus.invalidate();
+    scheduleStatus.invalidate();
+  };
 
   const projects = new Hono();
   const projectDir = (name: string) => JSON.stringify(`${workspaceRoot}/${name}`);
@@ -62,7 +70,14 @@ export function createProjectRoutes(options: ProjectRoutesOptions = {}) {
   });
 
   projects.get("/api/projects/overview", async (c) => {
-    const overviews = await collectProjectOverviews(command, workspaceRoot, settingsPath, disabledPath, toolStatus);
+    const overviews = await collectProjectOverviews(
+      command,
+      workspaceRoot,
+      settingsPath,
+      disabledPath,
+      toolStatus,
+      scheduleStatus,
+    );
     const data: Record<string, {
       features: { knowledge: boolean; maintenance: boolean; openspec: boolean; superpowers: boolean; "security-audit": boolean };
       remote: string | null;
@@ -70,6 +85,7 @@ export function createProjectRoutes(options: ProjectRoutesOptions = {}) {
       codegraph: ProjectOverview["codegraph"];
       leanctx: ProjectOverview["leanctx"];
       stats: ProjectOverview["stats"];
+      schedule: ProjectOverview["schedule"];
     }> = {};
     for (const overview of overviews) {
       data[overview.name] = {
@@ -79,13 +95,14 @@ export function createProjectRoutes(options: ProjectRoutesOptions = {}) {
         codegraph: overview.codegraph ?? null,
         leanctx: overview.leanctx ?? null,
         stats: overview.stats ?? null,
+        schedule: overview.schedule ?? null,
       };
     }
     return c.json(data);
   });
 
   projects.post("/api/projects/tool-status/refresh", async (c) => {
-    toolStatus.invalidate();
+    invalidateProjectCaches();
     return c.json({ ok: true });
   });
 
@@ -191,6 +208,7 @@ export function createProjectRoutes(options: ProjectRoutesOptions = {}) {
       { command, settingsPath, disabledPath, workspaceRoot },
     );
     if ("error" in result) return c.json({ error: result.error }, 500);
+    invalidateProjectCaches();
     return c.json({ ok: true });
   });
 
@@ -204,6 +222,7 @@ export function createProjectRoutes(options: ProjectRoutesOptions = {}) {
 
     const result = await enableProjectFeature(name, feature, { command, workspaceRoot });
     if ("error" in result) return c.json({ error: result.error }, 500);
+    invalidateProjectCaches();
     return c.json({ ok: true, output: result.output ?? "" });
   });
 
@@ -217,6 +236,7 @@ export function createProjectRoutes(options: ProjectRoutesOptions = {}) {
 
     const result = await disableProjectFeature(name, feature, { command, workspaceRoot });
     if ("error" in result) return c.json({ error: result.error }, 500);
+    invalidateProjectCaches();
     return c.json({ ok: true, output: result.output ?? "" });
   });
 
@@ -247,7 +267,7 @@ export function createProjectRoutes(options: ProjectRoutesOptions = {}) {
     disabledPath,
     workspaceRoot,
     listProjects: () => listProjects(command, workspaceRoot),
-    invalidateToolStatus: () => toolStatus.invalidate(),
+    invalidateToolStatus: invalidateProjectCaches,
   }));
 
   projects.post("/api/projects/:name/disable", async (c) => {
@@ -258,6 +278,7 @@ export function createProjectRoutes(options: ProjectRoutesOptions = {}) {
     if ("error" in result) {
       return c.json({ error: result.error, ...(result.partial ? { partial: true } : {}) }, result.status === 404 ? 404 : 500);
     }
+    invalidateProjectCaches();
     return c.json({ ok: true });
   });
 
@@ -269,6 +290,7 @@ export function createProjectRoutes(options: ProjectRoutesOptions = {}) {
     if ("error" in result) {
       return c.json({ error: result.error, ...(result.partial ? { partial: true } : {}) }, result.status === 404 ? 404 : 500);
     }
+    invalidateProjectCaches();
     return c.json({ ok: true });
   });
 
@@ -285,7 +307,7 @@ export function createProjectRoutes(options: ProjectRoutesOptions = {}) {
       settingsPath,
       disabledPath,
       workspaceRoot,
-      onSyncDone: () => toolStatus.invalidate(),
+      onSyncDone: invalidateProjectCaches,
     });
     if ("error" in result) {
       return c.json(

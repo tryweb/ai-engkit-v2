@@ -20,7 +20,7 @@
 2. **Workstation label**: use AI-EngKit's existing workstation identity `WORKSTATION_NAME` (legacy `AGENT_ID`; the same source as Center `agent_id`, SSH key naming, and schedule keys, stable across container recreation). By convention it is the host's SSH private key filename (`emma`, `jade`, `samma`, `shawn`, `sales`, `design`). Only when unset, use the fallback `~/.config/opencode/skills/enable-finalize-maintenance/set-workstation-label.sh <label>`, which writes `~/.config/opencode/workstation.env`. Resolution precedence: `--workstation` → `WORKSTATION_LABEL` env → `WORKSTATION_NAME` → `AGENT_ID` → global `~/.config/opencode/workstation.env` or `~/.config/ai-engkit/workstation.env` → project `config/workstation.env` (legacy). Non-primary workstations skip automatically in `scheduled_register_check.py`.
 3. **Shared tools** shipped from the baked skill into project `scripts/`:
    - `scheduled_register_check.py`: validates the register (scope/owner/primary/slot stagger) and buckets DUE items (T-30/T-14/T-7/T-1/OVERDUE); `--brief` is for OpenChamber `check` + `checkOnChange`; `--notify-discord` sends once via `config/scheduled-register.env` or `REGISTER_DISCORD_WEBHOOK`.
-   - `workstation_schedule_audit.py`: read-only workstation-level audit that scans all local OpenChamber project schedules and compares them with each project's register (unregistered schedules, owner mismatches, slot-time mismatches, missing check gates, cross-project time collisions).
+   - `workstation_schedule_audit.py`: read-only workstation-level audit that scans all local OpenChamber project schedules and compares them with each project's register (unregistered schedules, owner mismatches, slot-time mismatches, missing check gates, cross-project time collisions). Its `--json` projection also backs the Admin Projects read-only schedule summary (active/total SCH and DUE, register items, local enabled/next-run counts, warnings); `--workspace-root` adds workspace projects that have no local OpenChamber state file.
 4. **`finalize-maintenance` Step 3.5**: after each maintenance session, update `todo-tracking.md` and `scheduled-actions.md` and run `scheduled_register_check.py --brief` to validate.
 5. **`AGENTS.md` routing note**: `finalize-maintenance` only triggers on maintenance wrap-up, so the bootstrap script writes a marker-managed routing note (`<!-- scheduled-actions-routing -->` … `<!-- /scheduled-actions-routing -->`) into the project-local `AGENTS.md`. Fresh sessions see it before touching schedules; existing AGENTS.md content is preserved, re-runs never duplicate it, and `--force` refreshes the block in place when the baked skill version bumps.
 
@@ -37,6 +37,7 @@
 - Schedules still need to be confirmed locally with `schedule.list`; a register row does not mean the local task is enabled (the audit catches that).
 - A project with no OpenChamber schedules whose register is still the empty template is reported as an informational `register_unconfigured` finding instead of a `register_invalid` audit warning (this keeps repos dogfooding the scaffold from showing a false warning); a project with schedules still requires a valid register.
 - Auto-upgrade overwrites only `SKILL.md` and the shared tools (`scripts/scheduled_register_check.py`, `scripts/workstation_schedule_audit.py`), and appends/refreshes the marker-managed routing block in `AGENTS.md` (other AGENTS.md content untouched); `todo-tracking.md` and `scheduled-actions.md` are maintained by the project and never overwritten. Admin project Maintenance disable removes the generated skill, shared tools, and routing block (deleting `AGENTS.md` when emptied) while preserving `docs/knowledge/maintenance/`; re-enable regenerates them.
+- The Admin Projects page shows a read-only per-project schedule summary from the workstation audit (counts, register state, pending DUE, local enabled/next run, warnings) plus a schedule filter; it never exposes schedule prompts or schedule mutation controls.
 
 ## Operational runbook — post-upgrade convergence on multi-workstation repos
 
@@ -75,6 +76,8 @@ Converge the generated changes from one authoritative clone before the other hos
 - `.opencode/baked-skills/enable-finalize-maintenance/workstation_schedule_audit.py`
 - `.opencode/baked-skills/enable-finalize-maintenance/set-workstation-label.sh`
 - `test/test-maintenance-schedule-tools.py`
+- `src/admin/lib/schedule-status.ts` — Admin read-only schedule probe and projection
+- `src/admin/static/projects-page.js` — Projects schedule badge, drawer section, and filter
 
 ## Tags
 
