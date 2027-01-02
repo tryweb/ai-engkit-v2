@@ -17,6 +17,10 @@ docker-compose.*.local.yml
 /AGENTS.md
 /LEAN-CTX.md
 
+# project-local maintenance host config (workstation identity / webhook secrets)
+/config/workstation.env
+/config/scheduled-register.env
+
 # auto-generated version tracking snapshot
 /version-snapshot.json
 

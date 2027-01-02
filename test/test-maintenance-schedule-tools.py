@@ -390,5 +390,13 @@ class TestAuditTolerance(unittest.TestCase):
         self.assertEqual(code, 2)
 
 
+class TestDogfoodingCopies(unittest.TestCase):
+    def test_repo_installed_tools_match_baked_tools(self):
+        for name in ("scheduled_register_check.py", "workstation_schedule_audit.py"):
+            installed = REPO_ROOT / "scripts" / name
+            self.assertTrue(installed.is_file(), installed)
+            self.assertEqual(installed.read_bytes(), (SKILL_DIR / name).read_bytes())
+
+
 if __name__ == "__main__":
     unittest.main()
