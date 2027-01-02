@@ -366,6 +366,29 @@ class TestAuditTolerance(unittest.TestCase):
         self.assertIn("schedule_disabled", kinds)
         self.assertNotIn("missing_local_schedule", kinds)
 
+    def test_unconfigured_template_register_without_schedules_is_info(self):
+        template = _register("<PRIMARY>", [], [])
+        self._add_project("template-only", [], template)
+        result = self._run()
+        self.assertNotIn("register_invalid", self._kinds(result))
+        self.assertIn("register_unconfigured", [i["kind"] for i in result["infos"]])
+        proj = next(p for p in result["projects"] if p["path"].endswith("template-only"))
+        self.assertEqual(proj["register"], {"unconfigured": True})
+
+    def test_empty_register_still_warns_when_project_has_schedules(self):
+        template = _register("<PRIMARY>", [], [])
+        self._add_project(
+            "has-schedule",
+            [("job-a", {"kind": "daily", "times": ["01:00"]}, "true", True)],
+            template,
+        )
+        self.assertIn("register_invalid", self._kinds(self._run()))
+
+    def test_malformed_register_without_schedules_still_warns(self):
+        bad = SAMPLE.replace("| 2027-01-08 |", "| TBD |")
+        self._add_project("bad-reg", [], bad)
+        self.assertIn("register_invalid", self._kinds(self._run()))
+
     def test_audit_notify_json_clean_and_failure_exit(self):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.dict(os.environ, {}, clear=True), \
@@ -446,7 +469,7 @@ class TestBootstrapAgentsRouting(unittest.TestCase):
         self.assertIn("至少一列", text)
         self.assertIn("exit 2", text)
         skill = (self.proj / ".opencode/skills/finalize-maintenance/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("<!-- skill-version: 1.2.1 -->", skill)
+        self.assertIn("<!-- skill-version: 1.2.2 -->", skill)
 
     def test_rerun_is_idempotent(self):
         self.assertEqual(self._run().returncode, 0)
