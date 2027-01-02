@@ -3,6 +3,13 @@
 ### Added
 - `enable-finalize-maintenance`: scaffold `todo-tracking.md` and `scheduled-actions.md` (multi-workstation scope/owner, per-workstation slot table, Primary handover), ship shared `scheduled_register_check.py` / `workstation_schedule_audit.py` tools into projects, and add `set-workstation-label.sh` fallback. `finalize-maintenance` skill bumps to 1.1.0 with Step 3.5 register workflow.
 
+### Fixed
+- Harden `enable-finalize-maintenance` 1.1.0 schedule tooling: apply slot validation only to `SCH` rows, bound `DUE` lead days to 30, reject malformed table rows, detect midnight-wrapping slot gaps, parse dates adjacent to CJK text, guard malformed OpenChamber project JSON with explicit audit warnings, compare slot times with set equality (catching extra/non-daily times) and flag disabled active schedules, keep `--json` output valid when notifying Discord, return exit 2 on notification failure, and remove organization-specific webhook/User-Agent/internal-link coupling.
+- Translate `docs/knowledge/patterns/scheduled-actions-register.md` to English per the knowledge-base language policy and fix `samma` naming consistency.
+
+### Tests
+- Add `test/test-maintenance-schedule-tools.py` (register parsing/validation, due buckets, label precedence, malformed OpenChamber state, audit checks, notification/JSON behavior) and run it in CI.
+
 
 ## [2.2.14] - 2026-12-30
 

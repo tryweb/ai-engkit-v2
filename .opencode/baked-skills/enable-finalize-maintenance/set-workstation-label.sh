@@ -5,12 +5,12 @@
 #
 # Usage: set-workstation-label.sh <label>
 #   Label convention: the workstation's SSH private key filename (no path, no .pub),
-#   e.g. emma / jade / sama / shawn / sales / design.
+#   e.g. emma / jade / samma / shawn / sales / design.
 # Writes ~/.config/opencode/workstation.env (persisted opencode-config volume).
 set -euo pipefail
 
 LABEL="${1:-}"
-if [ -z "$LABEL" ]; then
+if [[ -z "$LABEL" ]]; then
   echo "Usage: $0 <workstation-label>" >&2
   exit 1
 fi

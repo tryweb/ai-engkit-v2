@@ -5,15 +5,17 @@
 T-30 / T-14 / T-7 / T-1 / OVERDUE 分段輸出即將到期與逾期事項；
 SCH-### 定期任務只做清冊統計（實際 next/last run 以 Primary 工作站 OpenChamber 為準）。
 
-多工作站防呆（依 2027-01-02 決策）：
+多工作站防呆：
   - 登記冊必須宣告 `Primary 工作站：<label>`，每列必填 `執行範圍`（單機/每工作站）與
-    `執行工作站`；單機列 owner 必須等於 Primary；每工作站列 owner 必須是 `各工作站`
-    且有對應的「工作站時段登記表」列（同排程時段至少錯開 30 分鐘）。
+    `執行工作站`；單機列 owner 必須等於 Primary；每工作站列 owner 必須是 `各工作站`。
+    只有 `SCH-###` 定期列需要對應的「工作站時段登記表」列（同排程跨工作站時段至少
+    錯開 30 分鐘）；`DUE-###` 每工作站列不適用時段表。
+  - `DUE-###` 的提醒提前天數必須介於 0 與 30 天（T-30 上限）；超出會驗證失敗。
   - 本機工作站標籤讀取順序：`--workstation` → `WORKSTATION_LABEL` env →
     AI-EngKit 工作站識別 `WORKSTATION_NAME`／舊版 `AGENT_ID` env →
-    全域 `~/.config/opencode/workstation.env`（AI-EngKit 持久化 volume，fallback）→
-    專案 `config/workstation.env`（相容舊版）。非 Primary 時直接 skip（不 patrol，
-    避免重複執行/通知）。
+    全域 `~/.config/opencode/workstation.env` 或 `~/.config/ai-engkit/workstation.env`
+    （fallback）→ 專案 `config/workstation.env`（相容舊版）。非 Primary 時直接 skip
+    （不 patrol，避免重複執行/通知）。
 
 模式：
   (預設)          完整報告（含入口與完成標準），可加 --notify-discord
@@ -25,7 +27,7 @@ SCH-### 定期任務只做清冊統計（實際 next/last run 以 Primary 工作
   --today YYYY-MM-DD  指定基準日（測試用）。
 
 Exit code: 0 正常／--brief 有 due；1 --brief 無 due 或非 Primary skip；
-2 登記冊驗證失敗、缺工作站標籤或執行錯誤。
+2 登記冊驗證失敗、缺工作站標籤、通知失敗或執行錯誤。
 本腳本只唯讀解析登記冊，不修改檔案、不執行任何到期動作。
 """
 from __future__ import annotations
@@ -40,9 +42,9 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-USER_AGENT = "Everplast-ScheduledRegisterCheck/1.0"
+USER_AGENT = "AI-EngKit-ScheduledRegisterCheck/1.0"
 DEFAULT_REGISTER = "docs/knowledge/maintenance/scheduled-actions.md"
-DATE_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+DATE_RE = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
 ID_RE = re.compile(r"^(SCH|DUE)-\d+$")
 PRIMARY_RE = re.compile(r"Primary\s*工作站[：:]\s*\**\s*`?([A-Za-z0-9_.-]+)`?")
 ASSET_HEADER = r"^\s*\|[\s:|-]+\|\s*$"
@@ -53,11 +55,38 @@ SCOPE_PER_WS = "每工作站"
 ALL_SCOPES = {SCOPE_SINGLE, SCOPE_PER_WS}
 PER_WS_OWNER = "各工作站"
 BUCKETS = (("T-1", 1), ("T-7", 7), ("T-14", 14), ("T-30", 30))
+MAX_LEAD_DAYS = max(days for _, days in BUCKETS)
 MIN_SLOT_GAP_MIN = 30
 
 
 class RegisterError(Exception):
     pass
+
+
+def _split_table_row(line: str) -> list:
+    """Split a GFM table row on unescaped pipes; unescape `\\|` inside cells."""
+    row = line.strip()
+    if row.startswith("|"):
+        row = row[1:]
+    if row.endswith("|") and not row.endswith("\\|"):
+        row = row[:-1]
+    cells, buf = [], []
+    i = 0
+    while i < len(row):
+        ch = row[i]
+        if ch == "\\" and i + 1 < len(row) and row[i + 1] == "|":
+            buf.append("|")
+            i += 2
+            continue
+        if ch == "|":
+            cells.append("".join(buf).strip())
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    cells.append("".join(buf).strip())
+    return cells
 
 
 def _tables(text: str) -> list:
@@ -68,16 +97,19 @@ def _tables(text: str) -> list:
     while i < len(lines):
         head = lines[i].strip()
         if head.startswith("|") and head.endswith("|") and i + 1 < len(lines) and re.match(ASSET_HEADER, lines[i + 1]):
-            headers = [c.strip() for c in head.strip("|").split("|")]
+            headers = _split_table_row(head)
             rows = []
             j = i + 2
             while j < len(lines):
                 row = lines[j].strip()
                 if not (row.startswith("|") and row.endswith("|")):
                     break
-                cells = [c.strip() for c in row.strip("|").split("|")]
-                if len(cells) == len(headers):
-                    rows.append(dict(zip(headers, cells)))
+                cells = _split_table_row(row)
+                if len(cells) != len(headers):
+                    raise RegisterError(
+                        f"登記冊表格第 {j + 1} 行欄位數不符: 預期 {len(headers)}，實際 {len(cells)}"
+                    )
+                rows.append(dict(zip(headers, cells)))
                 j += 1
             tables.append((headers, rows))
             i = j
@@ -181,6 +213,21 @@ def _slot_minutes(time_cell: str) -> int | None:
     return hh * 60 + mm
 
 
+def _norm_schedule_name(name: str) -> str:
+    s = (name or "").replace("`", "")
+    s = re.sub(r"\d{1,2}:\d{2}", "HH:mm", s)
+    return re.sub(r"\s+", "", s)
+
+
+def _names_match(a: str, b: str) -> bool:
+    na, nb = _norm_schedule_name(a), _norm_schedule_name(b)
+    return bool(na and nb and (na == nb or na in nb or nb in na))
+
+
+def _fmt_minutes(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
 def validate_register(due_rows: list, sch_rows: list, meta: dict) -> None:
     """Validate scope/owner + workstation slot table invariants; raise RegisterError on problems."""
     errors = []
@@ -188,13 +235,19 @@ def validate_register(due_rows: list, sch_rows: list, meta: dict) -> None:
     if not primary:
         raise RegisterError("登記冊缺少 `Primary 工作站：<label>` 宣告")
     slots = meta.get("slots") or []
-    labels = {primary} | {s["label"] for s in slots if s.get("label")}
 
     for slot in slots:
         if _slot_minutes(slot.get("time", "")) is None:
             errors.append(f"工作站時段登記表 {slot.get('label')}/{slot.get('name')} 時段無法解析: {slot.get('time')!r}")
 
-    for row in [*sch_rows, *due_rows]:
+    seen = set()
+    for slot in slots:
+        key = (slot["label"], slot["name"])
+        if key in seen:
+            errors.append(f"工作站時段登記表重複列: {slot['label']}/{slot['name']}")
+        seen.add(key)
+
+    for row in sch_rows:
         rid = row["id"]
         scope = (row.get("scope") or "").strip()
         owner = (row.get("owner") or "").strip()
@@ -207,28 +260,56 @@ def validate_register(due_rows: list, sch_rows: list, meta: dict) -> None:
         if scope == SCOPE_SINGLE:
             if owner != primary:
                 errors.append(f"{rid} 單機排程 owner={owner} 必須等於 Primary 工作站 {primary}")
-        else:  # 每工作站
-            if owner != PER_WS_OWNER:
-                errors.append(f"{rid} 每工作站排程 owner={owner} 必須為 {PER_WS_OWNER}")
-            matched = [s for s in slots if s["name"] and (s["name"] in row.get("name", "") or row.get("name", "") in s["name"])]
-            if not matched:
-                errors.append(f"{rid} 每工作站排程缺少工作站時段登記表列: {row.get('name')!r}")
-            else:
-                times = sorted(
-                    t for t in (_slot_minutes(s["time"]) for s in matched) if t is not None
-                )
-                for a, b in zip(times, times[1:]):
-                    if b - a < MIN_SLOT_GAP_MIN:
-                        errors.append(
-                            f"{rid} 工作站時段 {a // 60:02d}:{a % 60:02d} 與 {b // 60:02d}:{b % 60:02d} 未錯開 {MIN_SLOT_GAP_MIN} 分鐘"
-                        )
-    # slot labels referenced must be known; also duplicate label+schedule rows
-    seen = set()
-    for slot in slots:
-        key = (slot["label"], slot["name"])
-        if key in seen:
-            errors.append(f"工作站時段登記表重複列: {slot['label']}/{slot['name']}")
-        seen.add(key)
+            continue
+        if owner != PER_WS_OWNER:
+            errors.append(f"{rid} 每工作站排程 owner={owner} 必須為 {PER_WS_OWNER}")
+        matched = [s for s in slots if _names_match(s.get("name", ""), row.get("name", ""))]
+        if not matched:
+            errors.append(f"{rid} 每工作站排程缺少工作站時段登記表列: {row.get('name')!r}")
+            continue
+        by_label = {}
+        for slot in matched:
+            by_label.setdefault(slot["label"], []).append(slot)
+        for label, entries in by_label.items():
+            if len(entries) > 1:
+                names = [entry.get("name") for entry in entries]
+                errors.append(f"{rid} 工作站 {label} 重複登記此時段表排程: {names}")
+        slot_times = []
+        for label, entries in by_label.items():
+            for slot in entries:
+                minutes = _slot_minutes(slot.get("time", ""))
+                if minutes is not None:
+                    slot_times.append((label, minutes))
+        for i in range(len(slot_times)):
+            label_a, a = slot_times[i]
+            for j in range(i + 1, len(slot_times)):
+                label_b, b = slot_times[j]
+                if label_a == label_b:
+                    continue
+                diff = abs(a - b)
+                diff = min(diff, 24 * 60 - diff)
+                if diff < MIN_SLOT_GAP_MIN:
+                    errors.append(
+                        f"{rid} 工作站時段 {_fmt_minutes(a)} ({label_a}) 與 {_fmt_minutes(b)} ({label_b}) 未錯開 {MIN_SLOT_GAP_MIN} 分鐘"
+                    )
+
+    for row in due_rows:
+        rid = row["id"]
+        scope = (row.get("scope") or "").strip()
+        owner = (row.get("owner") or "").strip()
+        lead = row.get("lead_days")
+        if not isinstance(lead, int) or not (0 <= lead <= MAX_LEAD_DAYS):
+            errors.append(f"{rid} 提醒提前(天) 必須介於 0 與 {MAX_LEAD_DAYS}: {lead!r}")
+        if scope not in ALL_SCOPES:
+            errors.append(f"{rid} 執行範圍缺少或無效: {scope!r}（須為 {SCOPE_SINGLE}/{SCOPE_PER_WS}）")
+        elif not owner:
+            errors.append(f"{rid} 缺少 執行工作站")
+        elif scope == SCOPE_SINGLE:
+            if owner != primary:
+                errors.append(f"{rid} 單機列 owner={owner} 必須等於 Primary 工作站 {primary}")
+        elif owner != PER_WS_OWNER:
+            errors.append(f"{rid} 每工作站列 owner={owner} 必須為 {PER_WS_OWNER}")
+
     if errors:
         raise RegisterError("; ".join(errors))
 
@@ -250,7 +331,7 @@ def collect_due(due_rows: list, today: date) -> list:
             continue
         days = (row["date"] - today).days
         bucket = bucket_for(days)
-        if days < 0 or days <= row["lead_days"]:
+        if days < 0 or (days <= row["lead_days"] and bucket is not None):
             items.append({**row, "days": days, "bucket": bucket})
     items.sort(key=lambda x: (x["date"], x["id"]))
     return items
@@ -293,7 +374,7 @@ def build_report(due_rows: list, sch_rows: list, items: list, today: date, works
     return "\n".join(lines)
 
 
-# Discord embed limits per docs/knowledge/patterns/discord-webhook-notification.md
+# Discord embed limits (Discord API: field value 1024, total embed 6000).
 MAX_VISIBLE_CHARS = 1800
 MAX_FIELD_CHARS = 1024
 MAX_LINE_CHARS = 300
@@ -356,31 +437,20 @@ def build_embed(items: list, today: date, timestamp: str | None = None) -> dict:
 
 
 def _load_webhook() -> str:
-    config_files = (
-        ("config/scheduled-register.env", "REGISTER_DISCORD_WEBHOOK"),
-        ("config/pvesr.env", "PVESR_DISCORD_WEBHOOK"),
-        ("config/pbs.env", "PBS_DISCORD_WEBHOOK"),
-    )
-    roots = [Path.cwd()]
-    try:
-        roots.append(Path(__file__).resolve().parent.parent)
-    except OSError:
-        pass
-    for rel, key in config_files:
-        for root in roots:
-            path = root / rel
-            if not path.exists():
-                continue
-            for line in path.read_text().splitlines():
-                line = line.strip()
-                if line.startswith(f"{key}="):
-                    value = line.partition("=")[2].strip()
-                    if value and "CHANGE_ME" not in value:
-                        return value
-    for key in ("REGISTER_DISCORD_WEBHOOK", "PVESR_DISCORD_WEBHOOK", "PBS_DISCORD_WEBHOOK"):
-        value = os.environ.get(key, "").strip()
-        if value and "CHANGE_ME" not in value:
-            return value
+    key = "REGISTER_DISCORD_WEBHOOK"
+    for root in _repo_roots():
+        path = root / "config/scheduled-register.env"
+        if not path.exists():
+            continue
+        for line in path.read_text().splitlines():
+            line = line.strip()
+            if line.startswith(f"{key}="):
+                value = line.partition("=")[2].strip()
+                if value and "CHANGE_ME" not in value:
+                    return value
+    value = os.environ.get(key, "").strip()
+    if value and "CHANGE_ME" not in value:
+        return value
     return ""
 
 
@@ -388,15 +458,15 @@ def send_discord(webhook: str, embed: dict) -> "int | None":
     if not webhook:
         return None
     payload = json.dumps({"embeds": [embed]}, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(
-        webhook, data=payload, headers={"Content-Type": "application/json", "User-Agent": USER_AGENT}, method="POST"
-    )
     try:
+        req = urllib.request.Request(
+            webhook, data=payload, headers={"Content-Type": "application/json", "User-Agent": USER_AGENT}, method="POST"
+        )
         with urllib.request.urlopen(req, timeout=15) as resp:
             return resp.status
     except urllib.error.HTTPError as error:
         return error.code
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         print(f"WARN discord notify failed: {exc}", file=sys.stderr)
         return None
 
@@ -454,7 +524,11 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Check docs/knowledge/maintenance/scheduled-actions.md due items")
     ap.add_argument("--register", default=str(_default_register_path()))
     ap.add_argument("--today", help="base date YYYY-MM-DD (tests)")
-    ap.add_argument("--workstation", help="local workstation label (default: WORKSTATION_LABEL env or config/workstation.env)")
+    ap.add_argument(
+        "--workstation",
+        help="local workstation label (default: WORKSTATION_LABEL/WORKSTATION_NAME/AGENT_ID env, "
+        "~/.config/opencode/workstation.env, ~/.config/ai-engkit/workstation.env, or config/workstation.env)",
+    )
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--brief", action="store_true", help="stable due summary for OpenChamber check gate (exit 1 when nothing due / non-primary)")
     mode.add_argument("--json", action="store_true", help="emit JSON")
@@ -479,7 +553,7 @@ def main(argv=None) -> int:
     if not workstation:
         print(
             "ERROR workstation label not set (use --workstation, WORKSTATION_LABEL/WORKSTATION_NAME/AGENT_ID env, "
-            "~/.config/opencode/workstation.env, or config/workstation.env)",
+            "~/.config/opencode/workstation.env, ~/.config/ai-engkit/workstation.env, or config/workstation.env)",
             file=sys.stderr,
         )
         return 2
@@ -494,12 +568,9 @@ def main(argv=None) -> int:
     items = collect_due(due_rows, today)
 
     if args.brief:
-        if not items:
-            return 1
-        print(build_brief(items))
-        return 0
-
-    if args.json:
+        if items:
+            print(build_brief(items))
+    elif args.json:
         print(json.dumps(
             {
                 "today": today.isoformat(),
@@ -525,18 +596,23 @@ def main(argv=None) -> int:
 
     if args.notify_discord:
         if not items and not args.force_notify:
-            print("discord: skipped (no due items)")
+            print("discord: skipped (no due items)", file=sys.stderr)
         else:
             webhook = _load_webhook()
             if not webhook:
                 print(
-                    "WARN --notify-discord given but no webhook configured "
-                    "(config/scheduled-register.env, config/pvesr.env, config/pbs.env, or env)",
+                    "ERROR --notify-discord given but no webhook configured "
+                    "(config/scheduled-register.env or REGISTER_DISCORD_WEBHOOK env)",
                     file=sys.stderr,
                 )
-            else:
-                status = send_discord(webhook, build_embed(items, today))
-                print(f"discord_http_status: {status if status is not None else 'failed'}")
+                return 2
+            status = send_discord(webhook, build_embed(items, today))
+            print(f"discord_http_status: {status if status is not None else 'failed'}", file=sys.stderr)
+            if status is None or not (200 <= status < 300):
+                return 2
+
+    if args.brief and not items:
+        return 1
     return 0
 
 

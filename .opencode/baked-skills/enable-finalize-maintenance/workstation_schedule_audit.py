@@ -14,13 +14,14 @@
   - 同機跨專案每日排程時段過近（<30 分鐘）
 
 工作站標籤讀取順序沿用 scheduled_register_check：
-  `--workstation` → `WORKSTATION_LABEL` → `~/.config/opencode/workstation.env`
+  `--workstation` → `WORKSTATION_LABEL` → `WORKSTATION_NAME`（舊版 `AGENT_ID`）
+  → `~/.config/opencode/workstation.env` → `~/.config/ai-engkit/workstation.env`
   → 專案 `config/workstation.env`（相容）。
 
 Usage:
   python3 scripts/workstation_schedule_audit.py [--projects-dir DIR] [--workstation LABEL] [--json]
 
-Exit code: 0 = 無 warning、1 = 有 warning、2 = 執行錯誤。
+Exit code: 0 = 無 warning、1 = 有 warning、2 = 執行錯誤（含通知失敗）。
 本腳本唯讀，不修改任何檔案或排程。
 """
 from __future__ import annotations
@@ -43,7 +44,7 @@ except ImportError:  # running from another cwd
     import scheduled_register_check as reg
 
 DEFAULT_PROJECTS_DIR = Path.home() / ".config/openchamber/projects"
-USER_AGENT = "Everplast-WorkstationScheduleAudit/1.0"
+USER_AGENT = "AI-EngKit-WorkstationScheduleAudit/1.0"
 MIN_GAP_MIN = reg.MIN_SLOT_GAP_MIN
 
 
@@ -74,27 +75,38 @@ def name_matches(schedule_name: str, register_name: str) -> bool:
     return a == b or a in b or b in a
 
 
+def _as_list(value) -> list:
+    return value if isinstance(value, list) else []
+
+
 def _sched_summary(schedule: dict) -> str:
     kind = schedule.get("kind")
     if kind == "daily":
-        return "daily " + ",".join(schedule.get("times") or [])
+        return "daily " + ",".join(str(t) for t in _as_list(schedule.get("times")))
     if kind == "weekly":
-        return "weekly " + ",".join(str(w) for w in (schedule.get("weekdays") or [])) + " " + ",".join(schedule.get("times") or [])
+        return (
+            "weekly "
+            + ",".join(str(w) for w in _as_list(schedule.get("weekdays")))
+            + " "
+            + ",".join(str(t) for t in _as_list(schedule.get("times")))
+        )
     if kind == "cron":
-        return "cron " + (schedule.get("cron") or "")
+        return "cron " + str(schedule.get("cron") or "")
     if kind == "once":
-        return "once " + (schedule.get("date") or "") + " " + (schedule.get("time") or "")
+        return "once " + str(schedule.get("date") or "") + " " + str(schedule.get("time") or "")
     return str(kind)
 
 
 def _daily_minutes(schedule: dict) -> list:
-    if schedule.get("kind") != "daily":
+    if not isinstance(schedule, dict) or schedule.get("kind") != "daily":
         return []
     out = []
-    for t in schedule.get("times") or []:
+    for t in _as_list(schedule.get("times")):
         m = re.match(r"^(\d{1,2}):(\d{2})$", str(t))
         if m:
-            out.append(int(m.group(1)) * 60 + int(m.group(2)))
+            hh, mm = int(m.group(1)), int(m.group(2))
+            if 0 <= hh <= 23 and 0 <= mm <= 59:
+                out.append(hh * 60 + mm)
     return out
 
 
@@ -104,28 +116,58 @@ def load_openchamber_projects(projects_dir: Path) -> list:
         return projects
     for pf in sorted(projects_dir.glob("path_*.json")):
         path = _decode_project_path(pf.name)
+        exists = Path(path).is_dir()
         try:
             data = json.loads(pf.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
-            projects.append({"path": path, "exists": Path(path).is_dir(), "error": str(exc), "schedules": []})
+            projects.append({"path": path, "exists": exists, "error": f"讀取/解析失敗: {exc}", "schedules": []})
+            continue
+        if not isinstance(data, dict):
+            projects.append({
+                "path": path, "exists": exists,
+                "error": f"JSON 根值不是物件: {type(data).__name__}", "schedules": [],
+            })
+            continue
+        raw_tasks = data.get("scheduledTasks", [])
+        if raw_tasks is None:
+            raw_tasks = []
+        if not isinstance(raw_tasks, list):
+            projects.append({
+                "path": path, "exists": exists,
+                "error": f"scheduledTasks 不是陣列: {type(raw_tasks).__name__}", "schedules": [],
+            })
             continue
         schedules = []
-        for t in data.get("scheduledTasks", []) or []:
-            ex = t.get("execution", {}) or {}
-            st = t.get("state", {}) or {}
+        malformed = 0
+        for t in raw_tasks:
+            if not isinstance(t, dict):
+                malformed += 1
+                continue
+            ex = t.get("execution") or {}
+            if not isinstance(ex, dict):
+                ex = {}
+            st = t.get("state") or {}
+            if not isinstance(st, dict):
+                st = {}
+            sched = t.get("schedule") or {}
+            if not isinstance(sched, dict):
+                sched = {}
             schedules.append(
                 {
                     "name": t.get("name") or "",
                     "enabled": bool(t.get("enabled")),
-                    "schedule": t.get("schedule", {}) or {},
-                    "summary": _sched_summary(t.get("schedule", {}) or {}),
+                    "schedule": sched,
+                    "summary": _sched_summary(sched),
                     "has_check": bool(ex.get("check")),
                     "check_on_change": bool(ex.get("checkOnChange")),
                     "last_status": st.get("lastStatus"),
                     "next_run": st.get("nextRunAt"),
                 }
             )
-        projects.append({"path": path, "exists": Path(path).is_dir(), "schedules": schedules})
+        entry = {"path": path, "exists": exists, "schedules": schedules}
+        if malformed:
+            entry["error"] = f"{malformed} 筆 scheduledTasks 不是物件，已略過"
+        projects.append(entry)
     return projects
 
 
@@ -160,6 +202,9 @@ def audit(projects: list, label: str) -> dict:
                 for s in scheds
             ],
         }
+        if p.get("error"):
+            add("project_json_invalid", path, f"OpenChamber 專案檔異常: {p['error']}")
+            report["error"] = p["error"]
         reg_path = Path(path) / "docs/knowledge/maintenance/scheduled-actions.md"
         due_rows, sch_rows, meta = [], [], {"primary": None, "slots": []}
         register_ok = False
@@ -186,8 +231,7 @@ def audit(projects: list, label: str) -> dict:
             return None
 
         matched_ids = set()
-        matched_schedules = set()
-        for idx, s in enumerate(scheds):
+        for s in scheds:
             if s["enabled"]:
                 for m in _daily_minutes(s["schedule"]):
                     daily_times.append((path, s["name"], m, "git 同步" in s["name"] or "git" in s["name"].lower()))
@@ -205,8 +249,9 @@ def audit(projects: list, label: str) -> dict:
                 add("unregistered", path, f"排程「{s['name']}」({s['summary']}) 未登錄於 register SCH 表")
                 continue
             matched_ids.add(row["id"])
-            matched_schedules.add(idx)
             if not s["enabled"]:
+                if (row.get("status") or "").strip() in reg.ACTIVE_SCH_STATUS:
+                    add("schedule_disabled", path, f"{row['id']} 在 register 為啟用，但本機排程為停用：{s['name']}")
                 continue
             scope, owner = (row.get("scope") or "").strip(), (row.get("owner") or "").strip()
             if scope == reg.SCOPE_SINGLE:
@@ -220,8 +265,14 @@ def audit(projects: list, label: str) -> dict:
                 else:
                     expected = {reg._slot_minutes(sl["time"]) for sl in mine if reg._slot_minutes(sl["time"]) is not None}
                     actual = set(_daily_minutes(s["schedule"]))
-                    if expected and actual and not (expected & actual):
-                        add("slot_time_mismatch", path, f"{row['id']} 時段表={sorted(expected)} vs 本機排程={sorted(actual)}：{s['name']}")
+                    if expected != actual:
+                        expected_s = [reg._fmt_minutes(t) for t in sorted(expected)]
+                        actual_s = [reg._fmt_minutes(t) for t in sorted(actual)]
+                        add(
+                            "slot_time_mismatch",
+                            path,
+                            f"{row['id']} 時段表={expected_s} vs 本機排程={actual_s}：{s['name']}",
+                        )
             if not s["has_check"]:
                 add("no_check_gate", path, f"排程無 check gate：{s['name']} ({s['summary']})", severity="info")
 
@@ -280,27 +331,21 @@ def build_embed(result: dict, timestamp: str | None = None) -> dict:
 
 
 def _load_webhook(script_dir: Path) -> str:
-    files = (
-        ("config/scheduled-register.env", "REGISTER_DISCORD_WEBHOOK"),
-        ("config/pvesr.env", "PVESR_DISCORD_WEBHOOK"),
-        ("config/pbs.env", "PBS_DISCORD_WEBHOOK"),
-    )
+    key = "REGISTER_DISCORD_WEBHOOK"
     roots = [Path.cwd(), script_dir.parent]
-    for rel, key in files:
-        for root in roots:
-            path = root / rel
-            if not path.exists():
-                continue
-            for line in path.read_text().splitlines():
-                line = line.strip()
-                if line.startswith(f"{key}="):
-                    v = line.partition("=")[2].strip()
-                    if v and "CHANGE_ME" not in v:
-                        return v
-    for key in ("REGISTER_DISCORD_WEBHOOK", "PVESR_DISCORD_WEBHOOK", "PBS_DISCORD_WEBHOOK"):
-        v = os.environ.get(key, "").strip()
-        if v and "CHANGE_ME" not in v:
-            return v
+    for root in roots:
+        path = root / "config/scheduled-register.env"
+        if not path.exists():
+            continue
+        for line in path.read_text().splitlines():
+            line = line.strip()
+            if line.startswith(f"{key}="):
+                v = line.partition("=")[2].strip()
+                if v and "CHANGE_ME" not in v:
+                    return v
+    v = os.environ.get(key, "").strip()
+    if v and "CHANGE_ME" not in v:
+        return v
     return ""
 
 
@@ -308,13 +353,13 @@ def send_discord(webhook: str, embed: dict) -> "int | None":
     if not webhook:
         return None
     payload = json.dumps({"embeds": [embed]}, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(webhook, data=payload, headers={"Content-Type": "application/json", "User-Agent": USER_AGENT}, method="POST")
     try:
+        req = urllib.request.Request(webhook, data=payload, headers={"Content-Type": "application/json", "User-Agent": USER_AGENT}, method="POST")
         with urllib.request.urlopen(req, timeout=15) as resp:
             return resp.status
     except urllib.error.HTTPError as e:
         return e.code
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         print(f"WARN discord notify failed: {exc}", file=sys.stderr)
         return None
 
@@ -330,7 +375,11 @@ def main(argv=None) -> int:
 
     label = reg._load_workstation_label(args.workstation)
     if not label:
-        print("ERROR workstation label not set (--workstation / WORKSTATION_LABEL / ~/.config/opencode/workstation.env)", file=sys.stderr)
+        print(
+            "ERROR workstation label not set (--workstation, WORKSTATION_LABEL/WORKSTATION_NAME/AGENT_ID env, "
+            "~/.config/opencode/workstation.env, ~/.config/ai-engkit/workstation.env, or config/workstation.env)",
+            file=sys.stderr,
+        )
         return 2
     projects_dir = Path(args.projects_dir)
     projects = load_openchamber_projects(projects_dir)
@@ -360,10 +409,16 @@ def main(argv=None) -> int:
     if args.notify_discord:
         webhook = _load_webhook(Path(__file__).resolve().parent)
         if not webhook:
-            print("WARN --notify-discord given but no webhook configured", file=sys.stderr)
-        else:
-            status = send_discord(webhook, build_embed(result))
-            print(f"discord_http_status: {status if status is not None else 'failed'}")
+            print(
+                "ERROR --notify-discord given but no webhook configured "
+                "(config/scheduled-register.env or REGISTER_DISCORD_WEBHOOK env)",
+                file=sys.stderr,
+            )
+            return 2
+        status = send_discord(webhook, build_embed(result))
+        print(f"discord_http_status: {status if status is not None else 'failed'}", file=sys.stderr)
+        if status is None or not (200 <= status < 300):
+            return 2
     return 1 if result["warnings"] else 0
 
 
