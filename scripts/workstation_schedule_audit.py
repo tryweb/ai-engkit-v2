@@ -223,7 +223,7 @@ def audit(projects: list, label: str) -> dict:
                 # A project with no OpenChamber schedules that still ships the
                 # empty register template (for example an upstream repo
                 # dogfooding the scaffold) is unconfigured, not broken.
-                if not scheds and "找不到 SCH-### / DUE-### 資料列" in str(exc):
+                if not scheds and isinstance(exc, reg.EmptyRegisterError):
                     add(
                         "register_unconfigured",
                         path,
@@ -232,7 +232,7 @@ def audit(projects: list, label: str) -> dict:
                     )
                     report["register"] = {"unconfigured": True}
                 else:
-                    add("register_invalid", path, f"註冊冊驗證失敗: {exc}")
+                    add("register_invalid", path, f"登記冊驗證失敗: {exc}")
                     report["register"] = {"error": str(exc)}
 
         def due_match(schedule_name: str):

@@ -63,6 +63,10 @@ class RegisterError(Exception):
     pass
 
 
+class EmptyRegisterError(RegisterError):
+    """Raised when a register has no SCH/DUE data rows yet (empty scaffold)."""
+
+
 def _split_table_row(line: str) -> list:
     """Split a GFM table row on unescaped pipes; unescape `\\|` inside cells."""
     row = line.strip()
@@ -197,7 +201,7 @@ def parse_register(text: str) -> tuple:
                     }
                 )
     if not due_rows and not sch_rows:
-        raise RegisterError("登記冊中找不到 SCH-### / DUE-### 資料列")
+        raise EmptyRegisterError("登記冊中找不到 SCH-### / DUE-### 資料列")
     m = PRIMARY_RE.search(text)
     meta = {"primary": m.group(1) if m else None, "slots": slots}
     return due_rows, sch_rows, meta

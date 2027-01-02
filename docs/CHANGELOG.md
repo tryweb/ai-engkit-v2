@@ -1,7 +1,7 @@
 ## [Unreleased]
 
 ### Fixed
-- `enable-finalize-maintenance`: stop flagging a schedule-less project that still carries the empty `scheduled-actions.md` template as a `register_invalid` audit warning; report it as an informational `register_unconfigured` finding while projects with schedules still require a valid register. Bump the generated `finalize-maintenance` project skill to 1.2.2.
+- `enable-finalize-maintenance`: stop flagging a schedule-less project that still carries the empty `scheduled-actions.md` template as a `register_invalid` audit warning; report it as an informational `register_unconfigured` finding while projects with schedules still require a valid register. Use a dedicated `EmptyRegisterError` subclass instead of matching the localized message, fix the duplicated-character typo in the audit failure message, and bump the generated `finalize-maintenance` project skill to 1.2.2.
 
 ### Documentation
 - Document the post-upgrade convergence runbook for multi-workstation repos whose tracked generated maintenance files become dirty on every host after a skill version bump.

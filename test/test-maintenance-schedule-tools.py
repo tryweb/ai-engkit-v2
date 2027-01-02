@@ -156,6 +156,10 @@ class TestRegisterParsingAndValidation(unittest.TestCase):
         with self.assertRaises(reg.RegisterError):
             reg.parse_register(malformed)
 
+    def test_empty_register_uses_dedicated_error_type(self):
+        with self.assertRaises(reg.EmptyRegisterError):
+            reg.parse_register(_register("<PRIMARY>", [], []))
+
 
 class TestRegisterMain(unittest.TestCase):
     def setUp(self):
@@ -383,6 +387,14 @@ class TestAuditTolerance(unittest.TestCase):
             template,
         )
         self.assertIn("register_invalid", self._kinds(self._run()))
+
+    def test_unconfigured_info_does_not_depend_on_error_message(self):
+        template = _register("<PRIMARY>", [], [])
+        self._add_project("template-msg", [], template)
+        with mock.patch.object(reg, "parse_register", side_effect=reg.EmptyRegisterError("wording changed")):
+            result = self._run()
+        self.assertIn("register_unconfigured", [i["kind"] for i in result["infos"]])
+        self.assertNotIn("register_invalid", self._kinds(result))
 
     def test_malformed_register_without_schedules_still_warns(self):
         bad = SAMPLE.replace("| 2027-01-08 |", "| TBD |")

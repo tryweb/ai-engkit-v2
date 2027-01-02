@@ -83,7 +83,7 @@ Workstation identity for multi-workstation projects (AI-EngKit runs per-workstat
 # writes ~/.config/opencode/workstation.env: WORKSTATION_LABEL=<label>
 ```
 
-`scripts/scheduled_register_check.py` reads `--workstation` → `WORKSTATION_LABEL` env → AI-EngKit `WORKSTATION_NAME`/`AGENT_ID` env → `~/.config/opencode/workstation.env` (fallback) → `config/workstation.env` (legacy); non-Primary workstations skip automatically. `scripts/workstation_schedule_audit.py` is the read-only workstation-level audit across all OpenChamber projects on the host.
+`scripts/scheduled_register_check.py` reads `--workstation` → `WORKSTATION_LABEL` env → AI-EngKit `WORKSTATION_NAME`/`AGENT_ID` env → `~/.config/opencode/workstation.env` (fallback) → `config/workstation.env` (legacy); non-Primary workstations skip automatically. `scripts/workstation_schedule_audit.py` is the read-only workstation-level audit across all OpenChamber projects on the host; a project with no OpenChamber schedules whose register is still the empty template is reported as informational `register_unconfigured`, not `register_invalid` (projects with schedules still require a valid register).
 
 ### AGENTS.md routing note
 
