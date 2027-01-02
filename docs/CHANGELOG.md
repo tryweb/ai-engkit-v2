@@ -1,6 +1,10 @@
 ## [Unreleased]
 
+
+## [2.2.15] - 2027-01-02
+
 ### Added
+- `verify-post-upgrade`: add post-upgrade audit/full verification runbook covering subagent model routing, MCP/lean-ctx, OpenChamber, and Admin UI, with reference test entry points and report template.
 - `enable-finalize-maintenance`: scaffold `todo-tracking.md` and `scheduled-actions.md` (multi-workstation scope/owner, per-workstation slot table, Primary handover), ship shared `scheduled_register_check.py` / `workstation_schedule_audit.py` tools into projects, and add `set-workstation-label.sh` fallback. `finalize-maintenance` skill bumps to 1.1.0 with Step 3.5 register workflow.
 
 ### Fixed
@@ -10,6 +14,8 @@
 ### Tests
 - Add `test/test-maintenance-schedule-tools.py` (register parsing/validation, due buckets, label precedence, malformed OpenChamber state, audit checks, notification/JSON behavior) and run it in CI.
 
+### Changed
+- Upgrade lean-ctx from 3.12.31 to 3.12.32.
 
 ## [2.2.14] - 2026-12-30
 
@@ -3098,7 +3104,8 @@
 
 ## Format
 
-[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.14...HEAD
+[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.15...HEAD
+[2.2.15]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.14...v2.2.15
 [2.2.14]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.13...v2.2.14
 [2.2.13]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.12...v2.2.13
 [0.3.0]: https://github.com/tryweb/ai-engkit-v2/releases/tag/v0.3.0
