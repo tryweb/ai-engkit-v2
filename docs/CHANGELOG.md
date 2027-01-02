@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+
+## [2.2.16] - 2027-01-02
+
 ### Added
 - `enable-finalize-maintenance`: write an idempotent project-local `AGENTS.md` routing note (`<!-- scheduled-actions-routing -->` marker block) so fresh sessions read the schedule/dated-actions register and follow the four-piece schedule standard before creating, changing, or disabling any schedule; the note reminds a fresh scaffold to fill `Primary 工作站` and register at least one `SCH`/`DUE` row before validation (an empty register exits 2); `--force` refreshes the note in place and the `finalize-maintenance` project skill bumps to 1.2.1.
 
@@ -3112,7 +3115,8 @@
 
 ## Format
 
-[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.15...HEAD
+[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.16...HEAD
+[2.2.16]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.15...v2.2.16
 [2.2.15]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.14...v2.2.15
 [2.2.14]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.13...v2.2.14
 [2.2.13]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.12...v2.2.13
