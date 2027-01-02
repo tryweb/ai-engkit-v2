@@ -1,11 +1,13 @@
 ## [Unreleased]
 
+
+## [2.2.17] - 2027-01-02
+
 ### Fixed
 - `enable-finalize-maintenance`: stop flagging a schedule-less project that still carries the empty `scheduled-actions.md` template as a `register_invalid` audit warning; report it as an informational `register_unconfigured` finding while projects with schedules still require a valid register. Use a dedicated `EmptyRegisterError` subclass instead of matching the localized message, fix the duplicated-character typo in the audit failure message, and bump the generated `finalize-maintenance` project skill to 1.2.2.
 
 ### Documentation
 - Document the post-upgrade convergence runbook for multi-workstation repos whose tracked generated maintenance files become dirty on every host after a skill version bump.
-
 
 ## [2.2.16] - 2027-01-02
 
@@ -3121,7 +3123,8 @@
 
 ## Format
 
-[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.16...HEAD
+[Unreleased]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.17...HEAD
+[2.2.17]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.16...v2.2.17
 [2.2.16]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.15...v2.2.16
 [2.2.15]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.14...v2.2.15
 [2.2.14]: https://github.com/tryweb/ai-engkit-v2/compare/v2.2.13...v2.2.14
