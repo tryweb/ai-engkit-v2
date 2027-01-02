@@ -443,8 +443,10 @@ class TestBootstrapAgentsRouting(unittest.TestCase):
         self.assertIn("schedule.list", text)
         self.assertIn("scheduled_register_check.py", text)
         self.assertIn("workstation_schedule_audit.py", text)
+        self.assertIn("至少一列", text)
+        self.assertIn("exit 2", text)
         skill = (self.proj / ".opencode/skills/finalize-maintenance/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("<!-- skill-version: 1.2.0 -->", skill)
+        self.assertIn("<!-- skill-version: 1.2.1 -->", skill)
 
     def test_rerun_is_idempotent(self):
         self.assertEqual(self._run().returncode, 0)
@@ -478,6 +480,8 @@ class TestBootstrapAgentsRouting(unittest.TestCase):
         refreshed = agents.read_text(encoding="utf-8")
         self.assertNotIn("STALE-RULE", refreshed)
         self.assertIn("四件套", refreshed)
+        self.assertIn("至少一列", refreshed)
+        self.assertIn("exit 2", refreshed)
         self.assertIn("## User notes\n\nalways keep", refreshed)
         self.assertEqual(self._markers(), (1, 1))
 

@@ -227,7 +227,7 @@ put "$ROOT/.opencode/skills/finalize-maintenance/SKILL.md" 1 <<'SKILL'
 name: finalize-maintenance
 description: 維護完成後標準作業：撰寫維護報告、提煉經驗至知識庫、提交變更。
 ---
-<!-- skill-version: 1.2.0 -->
+<!-- skill-version: 1.2.1 -->
 
 # Finalize Maintenance
 
@@ -479,7 +479,7 @@ read -r -d '' ROUTING_BODY <<'ROUTING' || true
 - 先登記 `SCH-###`／`DUE-###`（含更新變更紀錄）再建立／變更排程；操作排程先以 OpenChamber `schedule.list` 取回 taskId（名稱不唯一），不要直接改專案 JSON。
 - `單機` 排程與所有 `DUE` 只由 Primary 工作站建立；其他工作站不得建立或複製。`每工作站` 排程須先在「工作站時段登記表」登錄時段（同一排程跨機至少錯開 30 分鐘），再於各機建立。
 - 四件套：repo 腳本（含測試／不可逆操作要有 deterministic gate）＋ OpenChamber 排程（命名、`check`／`checkOnChange`、通知走既有 webhook chain）＋登記冊列＋來源 KB 與下線／完成條件。
-- 變更後驗證：`python3 scripts/scheduled_register_check.py --brief`、`python3 scripts/workstation_schedule_audit.py`。
+- 變更後驗證：`python3 scripts/scheduled_register_check.py --brief`、`python3 scripts/workstation_schedule_audit.py`（新專案先填 `Primary 工作站` 並登錄至少一列 `SCH`/`DUE` 再驗證；空登記冊會 exit 2）。
 - 登記冊與 prompt 不得含 secrets／webhook URL；定期任務必須寫下檢視／下線條件。
 <!-- /scheduled-actions-routing -->
 ROUTING
