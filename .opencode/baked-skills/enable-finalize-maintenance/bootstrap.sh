@@ -227,7 +227,7 @@ put "$ROOT/.opencode/skills/finalize-maintenance/SKILL.md" 1 <<'SKILL'
 name: finalize-maintenance
 description: 維護完成後標準作業：撰寫維護報告、提煉經驗至知識庫、提交變更。
 ---
-<!-- skill-version: 1.1.1 -->
+<!-- skill-version: 1.2.0 -->
 
 # Finalize Maintenance
 
@@ -461,6 +461,89 @@ grep -r "postgresql\|alpine\|docker" docs/knowledge/maintenance/
 grep -r "OOM\|kernel panic\|磁碟滿" docs/knowledge/maintenance/
 ```
 SKILL
+
+# --- AGENTS.md routing note (project-local only; never the shared template) ---
+# Fresh sessions must know to read scheduled-actions.md before creating or
+# changing OpenChamber schedules; the marker block is refreshed on --force so
+# wording upgrades reach projects without touching any other AGENTS.md content.
+AGENTS_FILE="$ROOT/AGENTS.md"
+ROUTING_BEGIN="<!-- scheduled-actions-routing -->"
+ROUTING_END="<!-- /scheduled-actions-routing -->"
+read -r -d '' ROUTING_BODY <<'ROUTING' || true
+<!-- scheduled-actions-routing -->
+## 排程與到期事項（OpenChamber schedule／主機 cron）
+
+本專案有時間性事項的單一權威清冊是 `docs/knowledge/maintenance/scheduled-actions.md`（`SCH-###` 定期／`DUE-###` 到期）。
+
+- 建立、修改、停用任何 OpenChamber 排程或主機 cron 有時間性工作前，先讀該登記冊（Primary 工作站、執行範圍／執行工作站、命名、標準作法四件套、工作站時段登記表）與相關 tooling 文件。
+- 先登記 `SCH-###`／`DUE-###`（含更新變更紀錄）再建立／變更排程；操作排程先以 OpenChamber `schedule.list` 取回 taskId（名稱不唯一），不要直接改專案 JSON。
+- `單機` 排程與所有 `DUE` 只由 Primary 工作站建立；其他工作站不得建立或複製。`每工作站` 排程須先在「工作站時段登記表」登錄時段（同一排程跨機至少錯開 30 分鐘），再於各機建立。
+- 四件套：repo 腳本（含測試／不可逆操作要有 deterministic gate）＋ OpenChamber 排程（命名、`check`／`checkOnChange`、通知走既有 webhook chain）＋登記冊列＋來源 KB 與下線／完成條件。
+- 變更後驗證：`python3 scripts/scheduled_register_check.py --brief`、`python3 scripts/workstation_schedule_audit.py`。
+- 登記冊與 prompt 不得含 secrets／webhook URL；定期任務必須寫下檢視／下線條件。
+<!-- /scheduled-actions-routing -->
+ROUTING
+
+if [[ ! -f "$AGENTS_FILE" ]]; then
+  printf '%s\n' "$ROUTING_BODY" > "$AGENTS_FILE"
+  CREATED+=("$AGENTS_FILE")
+else
+  # Only a single exact-marker block counts as a healthy block. Exact line
+  # matching avoids treating an inline mention of a marker as the block.
+  begin_count="$(grep -cxF "$ROUTING_BEGIN" "$AGENTS_FILE" || true)"
+  end_count="$(grep -cxF "$ROUTING_END" "$AGENTS_FILE" || true)"
+  begin_line="$(grep -nxF "$ROUTING_BEGIN" "$AGENTS_FILE" | head -n1 | cut -d: -f1 || true)"
+  end_line="$(grep -nxF "$ROUTING_END" "$AGENTS_FILE" | head -n1 | cut -d: -f1 || true)"
+  valid_block=0
+  if [[ "$begin_count" == "1" && "$end_count" == "1" && -n "$begin_line" && -n "$end_line" && "$begin_line" -lt "$end_line" ]]; then
+    valid_block=1
+  fi
+
+  if [[ "$valid_block" == "1" && "$FORCE" != "1" ]]; then
+    SKIPPED+=("$AGENTS_FILE (routing note exists)")
+  elif [[ "$valid_block" == "1" ]]; then
+    # Refresh the note segment in place when --force.
+    tmp="$(mktemp)"
+    awk -v begin="$ROUTING_BEGIN" -v end="$ROUTING_END" -v body="$ROUTING_BODY" '
+      $0 == begin { print body; in_note = 1; next }
+      in_note && $0 == end { in_note = 0; next }
+      in_note { next }
+      { print }
+    ' "$AGENTS_FILE" > "$tmp"
+    mv "$tmp" "$AGENTS_FILE"
+    CREATED+=("$AGENTS_FILE (routing note refreshed)")
+  else
+    # Missing, partial, duplicated, or out-of-order markers: drop complete
+    # marker blocks and stray marker lines only (other content is preserved),
+    # then append exactly one current block.
+    tmp="$(mktemp)"
+    awk -v begin="$ROUTING_BEGIN" -v end="$ROUTING_END" '
+      { line[NR] = $0; if ($0 == begin) begins[++nb] = NR; if ($0 == end) ends[++ne] = NR }
+      END {
+        for (i = 1; i <= nb; i++) {
+          b = begins[i]; e = 0
+          for (j = 1; j <= ne; j++) {
+            if (ends[j] > b) { e = ends[j]; ends[j] = 0; break }
+          }
+          if (e == 0) { skip[b] = 1; continue }
+          for (k = b; k <= e; k++) skip[k] = 1
+        }
+        for (j = 1; j <= ne; j++) if (ends[j] > 0) skip[ends[j]] = 1
+        for (i = 1; i <= NR; i++) if (!(i in skip)) print line[i]
+      }
+    ' "$AGENTS_FILE" > "$tmp"
+    if grep -q '[^[:space:]]' "$tmp"; then
+      printf '\n' >> "$tmp"
+    fi
+    printf '%s\n' "$ROUTING_BODY" >> "$tmp"
+    mv "$tmp" "$AGENTS_FILE"
+    if [[ "$begin_count" -gt 0 || "$end_count" -gt 0 ]]; then
+      CREATED+=("$AGENTS_FILE (routing note repaired)")
+    else
+      CREATED+=("$AGENTS_FILE (routing note appended)")
+    fi
+  fi
+fi
 
 echo ""
 echo "| Path | Action |"

@@ -68,7 +68,7 @@ export function buildFeatureStatsCommand(projectDir: string): string {
     `P=${projectDir}`,
     `K=0; M=0; O=0`,
     `[ -f "$P/docs/knowledge/README.md" ] && K=1`,
-    `[ -f "$P/docs/knowledge/maintenance/README.md" ] && M=1`,
+    `[ -f "$P/.opencode/skills/finalize-maintenance/SKILL.md" ] && M=1`,
     `[ -d "$P/openspec" ] && O=1`,
     `KJ=null; MJ=null; OJ=null`,
     `if [ "$K" = 1 ]; then`,
@@ -201,7 +201,7 @@ export async function collectProjectOverviews(
   const results = await Promise.allSettled(names.map(async (name) => {
     const feats = await Promise.all([
       checkFeature(command, workspaceRoot, name, "docs/knowledge/README.md"),
-      checkFeature(command, workspaceRoot, name, "docs/knowledge/maintenance/README.md"),
+      checkFeature(command, workspaceRoot, name, ".opencode/skills/finalize-maintenance/SKILL.md"),
       checkFeature(command, workspaceRoot, name, "openspec"),
       checkFeature(command, workspaceRoot, name, ".opencode/superpowers"),
       checkFeature(command, workspaceRoot, name, ".opencode/skills/security-audit/SKILL.md"),

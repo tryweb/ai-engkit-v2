@@ -169,7 +169,7 @@ export function createProjectRoutes(options: ProjectRoutesOptions = {}) {
 
     const [knowledge, maintenance, openspec, superpowers, securityAudit] = await Promise.all([
       checkFeature(command, workspaceRoot, name, "docs/knowledge/README.md"),
-      checkFeature(command, workspaceRoot, name, "docs/knowledge/maintenance/README.md"),
+      checkFeature(command, workspaceRoot, name, ".opencode/skills/finalize-maintenance/SKILL.md"),
       checkFeature(command, workspaceRoot, name, "openspec"),
       checkFeature(command, workspaceRoot, name, ".opencode/superpowers"),
       checkFeature(command, workspaceRoot, name, ".opencode/skills/security-audit/SKILL.md"),

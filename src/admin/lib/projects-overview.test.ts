@@ -119,6 +119,20 @@ describe("checkFeature", () => {
       await f.cleanup();
     }
   });
+
+  test("detects the maintenance skill marker", async () => {
+    const f = await fixture();
+    try {
+      const command = createCommand(f.workspaceRoot);
+      await mkdir(join(f.workspaceRoot, "alpha", ".opencode", "skills", "finalize-maintenance"), { recursive: true });
+      await writeFile(join(f.workspaceRoot, "alpha", ".opencode", "skills", "finalize-maintenance", "SKILL.md"), "# fm\n");
+      const overviews = await collectProjectOverviews(command, f.workspaceRoot, f.settingsPath, f.disabledPath);
+      expect(overviews.find((o) => o.name === "alpha")?.features.maintenance).toBe(true);
+      expect(overviews.find((o) => o.name === "beta")?.features.maintenance).toBe(false);
+    } finally {
+      await f.cleanup();
+    }
+  });
 });
 
 describe("collectProjectOverviews", () => {

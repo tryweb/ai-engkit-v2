@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Added
+- `enable-finalize-maintenance`: write an idempotent project-local `AGENTS.md` routing note (`<!-- scheduled-actions-routing -->` marker block) so fresh sessions read the schedule/dated-actions register and follow the four-piece schedule standard before creating or changing any schedule; `--force` refreshes the note in place and the `finalize-maintenance` project skill bumps to 1.2.0.
+
+### Fixed
+- Complete the maintenance capability lifecycle: Admin project Maintenance disable now removes the generated project skill, shared schedule tools, and the `AGENTS.md` routing block (removing `AGENTS.md` when emptied) while preserving `docs/knowledge/maintenance/`; maintenance feature detection now keys on the generated skill marker; bootstrap repairs partial, duplicated, or out-of-order routing markers into a single block.
+
 ### Changed
 - `enable-finalize-maintenance`: use VCS-neutral wording in the generated `finalize-maintenance` skill and bump the project skill to 1.1.1.
 
