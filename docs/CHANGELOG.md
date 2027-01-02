@@ -1,5 +1,8 @@
 ## [Unreleased]
 
+### Added
+- `enable-finalize-maintenance`: scaffold `todo-tracking.md` and `scheduled-actions.md` (multi-workstation scope/owner, per-workstation slot table, Primary handover), ship shared `scheduled_register_check.py` / `workstation_schedule_audit.py` tools into projects, and add `set-workstation-label.sh` fallback. `finalize-maintenance` skill bumps to 1.1.0 with Step 3.5 register workflow.
+
 
 ## [2.2.14] - 2026-12-30
 

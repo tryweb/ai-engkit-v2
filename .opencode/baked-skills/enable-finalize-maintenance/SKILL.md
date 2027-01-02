@@ -32,11 +32,16 @@ The finished project will contain:
 │   └── skills/
 │       └── finalize-maintenance/
 │           └── SKILL.md
+├── scripts/
+│   ├── scheduled_register_check.py   # register validation + due patrol
+│   └── workstation_schedule_audit.py # workstation-level schedule audit
 └── docs/
     └── knowledge/
         └── maintenance/
             ├── README.md
-            └── _template.md
+            ├── _template.md
+            ├── todo-tracking.md          # active todo list
+            └── scheduled-actions.md      # schedules + dated actions register
 ```
 
 All files are created **only if they don't exist**. Existing content is never overwritten.
@@ -60,6 +65,23 @@ If not, run `enable-project-knowledge` first:
 ```bash
 bash ~/.config/opencode/skills/enable-project-knowledge/bootstrap.sh <project-root>
 ```
+
+
+### Maintenance schedule register & workstation identity
+
+Projects with time-bound work use two additional files under `docs/knowledge/maintenance/`:
+
+- `todo-tracking.md` — active follow-up list (from report "防止再發建議").
+- `scheduled-actions.md` — single source of truth for recurring schedules (`SCH-###`) and dated/one-time items (`DUE-###`), including **執行範圍** (`單機` / `每工作站`), **執行工作站** (owner), the per-workstation slot table (at least 30 minutes apart for the same schedule), and the Primary workstation handover flow.
+
+Workstation identity for multi-workstation projects (AI-EngKit runs per-workstation OpenChamber state): use the existing AI-EngKit workstation identity `WORKSTATION_NAME` (legacy `AGENT_ID`, same source as Center agent_id / SSH key naming / schedule key; usually the SSH private key filename such as `emma`, `jade`, `samma`, `shawn`, `sales`, `design`). If unset, set the fallback global label file once per workstation:
+
+```bash
+~/.config/opencode/skills/enable-finalize-maintenance/set-workstation-label.sh <label>
+# writes ~/.config/opencode/workstation.env: WORKSTATION_LABEL=<label>
+```
+
+`scripts/scheduled_register_check.py` reads `--workstation` → `WORKSTATION_LABEL` env → AI-EngKit `WORKSTATION_NAME`/`AGENT_ID` env → `~/.config/opencode/workstation.env` (fallback) → `config/workstation.env` (legacy); non-Primary workstations skip automatically. `scripts/workstation_schedule_audit.py` is the read-only workstation-level audit across all OpenChamber projects on the host.
 
 ---
 
