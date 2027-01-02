@@ -126,12 +126,14 @@ class TestRegisterParsingAndValidation(unittest.TestCase):
             reg.validate_register(due, sch, meta)
         self.assertIn("重複登記", str(ctx.exception))
 
-    def test_lead_days_over_30_rejected(self):
-        bad = SAMPLE.replace("| DUE-001 | 清理 snapshots | 2027-01-08 | 14 |", "| DUE-001 | 清理 snapshots | 2027-01-08 | 45 |")
-        due, sch, meta = reg.parse_register(bad)
-        with self.assertRaises(reg.RegisterError) as ctx:
-            reg.validate_register(due, sch, meta)
-        self.assertIn("提醒提前", str(ctx.exception))
+    def test_lead_days_bounds_rejected(self):
+        for value in ("45", "-5"):
+            bad = SAMPLE.replace("| DUE-001 | 清理 snapshots | 2027-01-08 | 14 |", f"| DUE-001 | 清理 snapshots | 2027-01-08 | {value} |")
+            due, sch, meta = reg.parse_register(bad)
+            self.assertEqual(due[0]["lead_days"], int(value))
+            with self.assertRaises(reg.RegisterError) as ctx:
+                reg.validate_register(due, sch, meta)
+            self.assertIn("提醒提前", str(ctx.exception))
 
     def test_collect_due_never_emits_none_bucket(self):
         today = date(2027, 1, 1)
@@ -337,6 +339,24 @@ class TestAuditTolerance(unittest.TestCase):
             }]
         })
         self.assertIn("slot_time_mismatch", self._kinds(self._run()))
+
+    def test_non_numeric_next_run_at_is_safe(self):
+        self._project_file("p1", {
+            "scheduledTasks": [{
+                "name": "job-a", "enabled": True,
+                "execution": {"check": "true"},
+                "schedule": {"kind": "daily", "times": ["06:00"]},
+                "state": {"nextRunAt": "tomorrow"},
+            }]
+        })
+        result = self._run()
+        self.assertEqual(result["projects"][0]["schedules"][0]["next_run"], "-")
+        self.assertEqual(audit._fmt_next("tomorrow"), "-")
+        self.assertEqual(audit._fmt_next(None), "-")
+        self.assertEqual(audit._fmt_next(True), "-")
+        self.assertEqual(audit._fmt_next(float("nan")), "-")
+        self.assertEqual(audit._fmt_next(10**30), "-")
+        self.assertNotEqual(audit._fmt_next(1735689600000), "-")
 
     def test_disabled_active_schedule_warns(self):
         reg_text = _register("jade", [_sch_row("SCH-001", "job-a", "單機", "jade")], [])

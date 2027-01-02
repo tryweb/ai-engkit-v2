@@ -183,7 +183,7 @@ put "$ROOT/docs/knowledge/maintenance/scheduled-actions.md" <<'REGISTER'
 - **新增/更新時機**：每次 `finalize-maintenance`（Step 3.5）、建立／修改／停用 OpenChamber 排程時。
 - **ID 規則**：`SCH-###`（定期）、`DUE-###`（到期/一次性），依序續編；完成或取消後保留紀錄不刪。
 - **狀態**：DUE = `排定` → `已完成` / `已取消`；SCH = `啟用` / `停用` / `已移除`。
-- **執行範圍（必填）**：`單機`（`執行工作站`＝Primary；其他工作站不得建立）；`每工作站`（`執行工作站`＝`各工作站`，須有下方「工作站時段登記表」列，同排程跨機至少錯開 30 分鐘）。
+- **執行範圍（必填）**：`單機`（`執行工作站`＝Primary；其他工作站不得建立）；`每工作站`（`執行工作站`＝`各工作站`；`SCH` 須有下方「工作站時段登記表」列，同排程跨機至少錯開 30 分鐘；`DUE` 不須時段表列）。
 - **到期巡查**：Primary 的每週一 08:30 `scheduled-register-check-weekly`（`python3 scripts/scheduled_register_check.py --notify-discord`）掃描 DUE 並在 T-30/T-14/T-7/T-1/overdue 通知（無 due 或非 Primary 自動 skip；webhook 來源為 `config/scheduled-register.env` 的 `REGISTER_DISCORD_WEBHOOK` 或同名環境變數，未設定時通知以 exit 2 fail-closed）。
 - **工作站稽核**：`python3 scripts/workstation_schedule_audit.py` 唯讀比對本機 OpenChamber 全部專案排程與各專案登記冊。
 - **安全與紀律**：不把 secrets／webhook URL 放進登記冊或 prompt；不可逆動作必須由 deterministic gate 腳本把關；定期任務要寫下檢視／下線條件。
@@ -202,15 +202,15 @@ put "$ROOT/docs/knowledge/maintenance/scheduled-actions.md" <<'REGISTER'
 
 ## 工作站時段登記表（每工作站排程）
 
-> 僅供 `執行範圍=每工作站` 的排程使用。工作站標籤＝該機 SSH 私鑰檔名（不含路徑與 `.pub`）；同排程跨工作站時段至少錯開 30 分鐘；排程 id 不記錄。
+> 僅供 `執行範圍=每工作站` 的 `SCH` 排程使用（`DUE` 不使用時段表）。工作站標籤＝該機 SSH 私鑰檔名（不含路徑與 `.pub`）；同排程跨工作站時段至少錯開 30 分鐘；排程 id 不記錄。
 
 | 工作站標籤 | 排程名稱 | 時段（Asia/Taipei） | 模式 | 登記日期 |
 |---|---|---|---|---|
 
 ## Primary 工作站與接班／退役流程
 
-- `單機` 排程與 DUE 只由 Primary 建立與執行；`scheduled_register_check.py` 非 Primary 自動 skip。
-- **接班**：新機準備 config/SSH key 與全域工作站標籤 → 更新本表 Primary 與所有單機列 owner → 新機依本表重建全部單機排程與已排定 DUE 排程 → 舊機停用對應排程 → 驗證。
+- `單機` 排程與 `單機` DUE 只由 Primary 建立與執行；`每工作站` DUE 填 owner=`各工作站`（不須時段表）；DUE 巡查與 `scheduled_register_check.py` 均只在 Primary 執行，非 Primary 自動 skip。
+- **接班**：新機準備 config/SSH key 與全域工作站標籤 → 更新本表 Primary 與所有單機列 owner → 新機依本表重建全部單機排程與單機 DUE 排程（每工作站 DUE 於各機確認）→ 舊機停用對應排程 → 驗證。
 - **退役**：先把相關單機列改 `停用/已移除`，處理未完成 DUE，再停用舊機排程。
 
 ## 變更紀錄
@@ -323,7 +323,7 @@ ls docs/knowledge/maintenance/_template.md 2>/dev/null
 2. **有時間性事項**：凡有到期日、執行日或固定週期者，一律登錄 `docs/knowledge/maintenance/scheduled-actions.md`：
    - 定期任務 → `SCH-###`（狀態 `啟用`）：名稱 / OpenChamber schedule、目的、排程（Asia/Taipei）、入口（script / 命令）、check gate / 通知、**執行範圍 / 執行工作站**、檢視 / 下線條件、來源 KB。
    - 到期一次性或日期提醒 → `DUE-###`（狀態 `排定`）：事項、到期/執行日（第一個 `YYYY-MM-DD` 會被 `scripts/scheduled_register_check.py` 解析）、提醒提前(天)（預設 14，依 T-30/T-14/T-7/T-1/overdue 通知）、窗口起始 / 驗收 gate、執行入口（schedule + script）、完成標準 / 證據、**執行範圍 / 執行工作站**、關聯 todo / 來源。
-   - **執行範圍／工作站規則（多工作站）**：`單機`（預設；owner 必須等於登記冊宣告的 `Primary 工作站`，其他工作站不得建立）或 `每工作站`（owner=`各工作站`，須在「工作站時段登記表」新增/確認時段，同排程跨機至少錯開 30 分鐘）；本機標籤優先採用 AI-EngKit `WORKSTATION_NAME`（舊版 `AGENT_ID`），未設定時以 `~/.config/opencode/skills/enable-finalize-maintenance/set-workstation-label.sh <label>` 寫入全域 `~/.config/opencode/workstation.env` 的 `WORKSTATION_LABEL`（專案 `config/workstation.env` 僅相容舊版）。
+   - **執行範圍／工作站規則（多工作站）**：`單機`（預設；owner 必須等於登記冊宣告的 `Primary 工作站`，其他工作站不得建立）或 `每工作站`（owner=`各工作站`；`SCH` 須在「工作站時段登記表」新增/確認時段，同排程跨機至少錯開 30 分鐘；`DUE` 不須時段表）；本機標籤優先採用 AI-EngKit `WORKSTATION_NAME`（舊版 `AGENT_ID`），未設定時以 `~/.config/opencode/skills/enable-finalize-maintenance/set-workstation-label.sh <label>` 寫入全域 `~/.config/opencode/workstation.env` 的 `WORKSTATION_LABEL`（專案 `config/workstation.env` 僅相容舊版）。
    - 同步在 `todo-tracking.md` 的「到期/排程」欄填 `DUE-### / YYYY-MM-DD`（或 `SCH-### / 週期`）。
 3. **四件套與命名**：repo 腳本（含測試）＋ OpenChamber 排程（定期 `<domain>-<subject>-<cadence>`；一次性 `<subject>-<host>-<YYYYMMDD>`，Asia/Taipei；優先 `check`/`checkOnChange`）＋ 登記冊列 ＋ KB 來源與下線/完成條件；不可逆動作必須有 deterministic gate 腳本（`--apply` 只在 gate 全過時執行）；secrets/webhook URL 不進 prompt 或登記冊。
 4. **驗證**：確認工作站標籤（`--workstation`／`WORKSTATION_LABEL`，或 AI-EngKit `WORKSTATION_NAME`／`AGENT_ID`；fallback 為 `~/.config/opencode/workstation.env` 或 `~/.config/ai-engkit/workstation.env`），再跑 `python3 scripts/scheduled_register_check.py --brief`（或 `--json`）驗證登記冊：scope/owner、Primary 一致、每工作站時段表與 30 分鐘錯開；有 due/overdue 時 exit 0 並印出 `DUE-###|bucket|YYYY-MM-DD|事項`，無 due 或非 Primary 為 exit 1，驗證失敗/缺標籤/通知失敗為 exit 2。工作站層級可用 `python3 scripts/workstation_schedule_audit.py` 稽核 OpenChamber 本地排程與各專案登記冊（唯讀）。
@@ -428,7 +428,7 @@ git push
 - 檔案命名 ALWAYS 使用 `YYYY-MM-DD-{host}-{service}-{short-desc}.md`
 - 若 lessons 提及特定主題，ALWAYS 同步寫入對應知識庫目錄
 - 有到期/執行日或固定週期者 ALWAYS 登錄 `docs/knowledge/maintenance/scheduled-actions.md` 並在 `todo-tracking.md`「到期/排程」欄交叉引用
-- 登記冊每列 ALWAYS 填 `執行範圍`/`執行工作站`（單機=Primary 工作站；每工作站=各工作站＋工作站時段登記表，時段至少錯開 30 分鐘）
+- 登記冊每列 ALWAYS 填 `執行範圍`/`執行工作站`（單機=Primary 工作站；每工作站=各工作站，`SCH` 須有工作站時段登記表且時段至少錯開 30 分鐘，`DUE` 不須時段表）
 - 新增/變更 OpenChamber 排程 ALWAYS 依 `scheduled-actions.md` 的命名、check gate 與通知標準並更新登記冊；非 Primary 工作站 NEVER 建立單機排程
 - ALWAYS 執行 `python3 scripts/scheduled_register_check.py --brief` 驗證登記冊可解析（工作站標籤優先讀 AI-EngKit `WORKSTATION_NAME`／`AGENT_ID`，fallback 為 `~/.config/opencode/workstation.env`）
 - 工作站層級跨專案稽核 ALWAYS 用 `python3 scripts/workstation_schedule_audit.py`（check 未登錄/owner 不符/時段重疊）

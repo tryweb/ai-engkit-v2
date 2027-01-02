@@ -72,7 +72,7 @@ bash ~/.config/opencode/skills/enable-project-knowledge/bootstrap.sh <project-ro
 Projects with time-bound work use two additional files under `docs/knowledge/maintenance/`:
 
 - `todo-tracking.md` — active follow-up list (from report "防止再發建議").
-- `scheduled-actions.md` — single source of truth for recurring schedules (`SCH-###`) and dated/one-time items (`DUE-###`), including **執行範圍** (`單機` / `每工作站`), **執行工作站** (owner), the per-workstation slot table (at least 30 minutes apart for the same schedule), and the Primary workstation handover flow.
+- `scheduled-actions.md` — single source of truth for recurring schedules (`SCH-###`) and dated/one-time items (`DUE-###`), including **執行範圍** (`單機` / `每工作站`), **執行工作站** (owner), the per-workstation slot table (required for `每工作站` `SCH` rows, at least 30 minutes apart for the same schedule; `每工作站` `DUE` rows use owner `各工作站` and need no slot-table row), and the Primary workstation handover flow.
 
 Workstation identity for multi-workstation projects (AI-EngKit runs per-workstation OpenChamber state): use the existing AI-EngKit workstation identity `WORKSTATION_NAME` (legacy `AGENT_ID`, same source as Center agent_id / SSH key naming / schedule key; usually the SSH private key filename such as `emma`, `jade`, `samma`, `shawn`, `sales`, `design`). If unset, set the fallback global label file once per workstation:
 

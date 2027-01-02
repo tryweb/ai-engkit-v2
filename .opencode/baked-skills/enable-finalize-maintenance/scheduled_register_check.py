@@ -148,7 +148,7 @@ def parse_register(text: str) -> tuple:
                     if due_date is None:
                         raise RegisterError(f"{rid} 到期/執行日無法解析: {date_cell!r}")
                     lead_cell = _pick(row, "提醒")
-                    m = re.search(r"\d+", lead_cell)
+                    m = re.search(r"-?\d+", lead_cell)
                     due_rows.append(
                         {
                             "id": rid,

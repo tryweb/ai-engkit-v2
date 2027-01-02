@@ -172,9 +172,12 @@ def load_openchamber_projects(projects_dir: Path) -> list:
 
 
 def _fmt_next(ms) -> str:
-    if not ms:
+    if isinstance(ms, bool) or not isinstance(ms, (int, float)) or not ms:
         return "-"
-    return datetime.fromtimestamp(ms / 1000, timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
+    try:
+        return datetime.fromtimestamp(ms / 1000, timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
+    except (OverflowError, OSError, ValueError):
+        return "-"
 
 
 def audit(projects: list, label: str) -> dict:
