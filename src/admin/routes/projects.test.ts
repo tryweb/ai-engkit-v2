@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createProjectRoutes, type ProjectCommand } from "./projects";
 import type { LeanCtxProjectStatus } from "../lib/leanctx-project-status";
+import type { ProjectScheduleStatus, ProjectScheduleStatusProvider } from "../lib/schedule-status";
 
 async function shellCommand(source: string): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   const process = Bun.spawn(["sh", "-c", source], { stdout: "pipe", stderr: "pipe" });
@@ -614,6 +615,119 @@ describe("GET /api/projects/overview tool status", () => {
       expect(res.status).toBe(200);
       expect(await res.json()).toEqual({ ok: true });
        expect(invalidations).toBe(1);
+    } finally {
+      await f.cleanup();
+    }
+  });
+});
+
+describe("GET /api/projects/overview schedule status", () => {
+  function overviewCommand(): ProjectCommand {
+    return async (source) => source.includes("jq") || source.includes("find ") || source.includes("test -e") || source.includes("test -d")
+      ? shellCommand(source)
+      : { exitCode: 0, stdout: "", stderr: "" };
+  }
+
+  function sampleSchedule(): ProjectScheduleStatus {
+    return {
+      workstation: "emma",
+      register: {
+        state: "valid",
+        primary: "emma",
+        error: null,
+        totalSch: 2,
+        activeSch: 1,
+        totalDue: 2,
+        activeDue: 1,
+        sch: [
+          { id: "SCH-001", name: "`job-a`", schedule: "每日 00:30", scope: "單機", owner: "emma", status: "啟用" },
+          { id: "SCH-002", name: "`old`", schedule: "每日 01:00", scope: "單機", owner: "emma", status: "停用" },
+        ],
+        due: [
+          { id: "DUE-001", title: "clean snapshots", date: "2027-01-08", leadDays: 14, scope: "單機", owner: "emma", status: "排定" },
+        ],
+      },
+      local: {
+        total: 2,
+        enabled: 1,
+        disabled: 1,
+        tasks: [
+          { name: "job-a", summary: "daily 00:30", kind: "daily", enabled: true, hasCheck: true, nextRun: "2027-01-03 00:30" },
+          { name: "remind", summary: "once 2027-01-08 09:00", kind: "once", enabled: false, hasCheck: false, nextRun: null },
+        ],
+      },
+      warnings: [{ kind: "unregistered", message: "排程「extra」未登錄" }],
+      infos: [{ kind: "no_check_gate", message: "排程無 check gate" }],
+    };
+  }
+
+  test("passes the schedule summary through with the exact wire shape", async () => {
+    const f = await fixture();
+    const schedule = sampleSchedule();
+    const seenRoots: Array<readonly string[]> = [];
+    const scheduleStatus: ProjectScheduleStatusProvider = {
+      probe: async (roots) => {
+        seenRoots.push(roots);
+        return new Map(roots.map((root) => [root, root.endsWith("/demo") ? schedule : null]));
+      },
+      invalidate: () => {},
+    };
+    try {
+      await mkdir(join(f.workspaceRoot, "demo"), { recursive: true });
+      const app = createProjectRoutes({
+        command: overviewCommand(),
+        settingsPath: f.settingsPath,
+        disabledPath: f.disabledPath,
+        workspaceRoot: f.workspaceRoot,
+        scheduleStatus,
+      });
+
+      const res = await app.request("http://localhost/api/projects/overview");
+      expect(res.status).toBe(200);
+      const body = await res.json() as Record<string, Record<string, unknown>>;
+      expect(body["demo"]?.schedule).toEqual(schedule);
+      expect(Object.keys(body["demo"]?.schedule as object).sort()).toEqual([
+        "infos", "local", "register", "warnings", "workstation",
+      ]);
+      expect(seenRoots).toHaveLength(1);
+      expect(seenRoots[0]).toContain(`${f.workspaceRoot}/demo`);
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  test("POST /api/projects/tool-status/refresh invalidates both tool and schedule caches", async () => {
+    const f = await fixture();
+    let toolInvalidations = 0;
+    let scheduleInvalidations = 0;
+    const toolStatus = {
+      probe: async () => ({ codegraph: null }),
+      probeSite: async () => null,
+      probeGain: async () => null,
+      probeValueReport: async () => null,
+      probeProveReport: async () => null,
+      probeSavingsReport: async () => null,
+      invalidate: () => { toolInvalidations += 1; },
+    };
+    const scheduleStatus: ProjectScheduleStatusProvider = {
+      probe: async (roots) => new Map(roots.map((root) => [root, null])),
+      invalidate: () => { scheduleInvalidations += 1; },
+    };
+    try {
+      await mkdir(join(f.workspaceRoot, "demo"), { recursive: true });
+      const app = createProjectRoutes({
+        command: overviewCommand(),
+        settingsPath: f.settingsPath,
+        disabledPath: f.disabledPath,
+        workspaceRoot: f.workspaceRoot,
+        toolStatus,
+        scheduleStatus,
+      });
+      const res = await app.request("http://localhost/api/projects/tool-status/refresh", { method: "POST" });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ ok: true });
+      expect(toolInvalidations).toBe(1);
+      expect(scheduleInvalidations).toBe(1);
     } finally {
       await f.cleanup();
     }

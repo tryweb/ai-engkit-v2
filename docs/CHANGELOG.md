@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+### Added
+- Admin Projects page: add a read-only schedule summary per project (periodic `SCH` / one-time `DUE` counts and rows, register state and Primary workstation, pending due items, local OpenChamber enabled/next-run counts, and workstation audit warnings), a schedule filter, and a `Scheduled` summary count. `workstation_schedule_audit.py --json` now emits `active_sch`/`active_due`, `sch_items`/`due_items`, local schedule kinds, and finding `projects` targets, and accepts `--workspace-root` to include workspace projects without local OpenChamber state; the generated `finalize-maintenance` project skill bumps to 1.2.3.
 
 ## [2.2.17] - 2027-01-02
 

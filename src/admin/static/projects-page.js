@@ -94,6 +94,133 @@ function leanctxLastUpdated(value) {
   return formatWhen(value);
 }
 
+const ACTIVE_SCH_STATUSES = ["啟用", "active", "enabled"];
+const ACTIVE_DUE_STATUSES = ["排定", "active", "scheduled"];
+
+function scheduleOf(data) {
+  const s = data && data.schedule;
+  return s && typeof s === "object" ? s : null;
+}
+
+function scheduleCounts(data) {
+  const s = scheduleOf(data);
+  if (!s) {
+    return {
+      known: false, periodic: 0, due: 0, totalSch: 0, totalDue: 0, warnings: 0, infos: 0,
+      localTotal: 0, localEnabled: 0, state: "missing", invalid: false, unconfigured: false,
+    };
+  }
+  const reg = s.register && typeof s.register === "object" ? s.register : {};
+  const local = s.local && typeof s.local === "object" ? s.local : {};
+  const state = typeof reg.state === "string" ? reg.state : "missing";
+  let periodic = 0;
+  let due = 0;
+  let totalSch = 0;
+  let totalDue = 0;
+  if (state === "valid") {
+    periodic = Number.isFinite(reg.activeSch) ? reg.activeSch : 0;
+    due = Number.isFinite(reg.activeDue) ? reg.activeDue : 0;
+    totalSch = Number.isFinite(reg.totalSch) ? reg.totalSch : 0;
+    totalDue = Number.isFinite(reg.totalDue) ? reg.totalDue : 0;
+  } else {
+    const tasks = Array.isArray(local.tasks) ? local.tasks : [];
+    for (const task of tasks) {
+      if (!task || !task.enabled) continue;
+      if (task.kind === "once") due++;
+      else periodic++;
+    }
+    totalSch = periodic;
+    totalDue = due;
+  }
+  const warnings = Array.isArray(s.warnings) ? s.warnings.length : 0;
+  const infos = Array.isArray(s.infos) ? s.infos.length : 0;
+  return {
+    known: true,
+    periodic,
+    due,
+    totalSch,
+    totalDue,
+    warnings,
+    infos,
+    localTotal: Number.isFinite(local.total) ? local.total : 0,
+    localEnabled: Number.isFinite(local.enabled) ? local.enabled : 0,
+    state,
+    invalid: state === "invalid",
+    unconfigured: state === "unconfigured",
+  };
+}
+
+function scheduleBadgeInfo(data) {
+  const c = scheduleCounts(data);
+  if (!c.known) {
+    return {
+      text: "sched?",
+      cls: "cap-badge--sched-off",
+      title: "Schedules unknown — view details",
+      aria: "Schedules: status unknown — view details",
+    };
+  }
+  if (c.warnings > 0 || c.invalid) {
+    const text = "SCH " + c.periodic + " · DUE " + c.due + " ⚠";
+    const reason = c.invalid ? "Invalid schedule register" : "Schedule warnings: " + c.warnings;
+    return {
+      text,
+      cls: "cap-badge--sched-warn",
+      title: reason + " — " + c.periodic + " periodic, " + c.due + " one-time — view details",
+      aria: (c.invalid ? "Invalid schedule register" : "Schedules with warnings: " + c.warnings + " warnings")
+        + ", " + c.periodic + " periodic, " + c.due + " one-time — view details",
+    };
+  }
+  if (c.periodic === 0 && c.due === 0 && c.localTotal === 0 && c.totalSch === 0 && c.totalDue === 0) {
+    return {
+      text: "no schedules",
+      cls: "cap-badge--sched-off",
+      title: c.unconfigured
+        ? "Schedules: register is an empty template, no local schedules — view details"
+        : "Schedules: no periodic or one-time schedules registered — view details",
+      aria: "Schedules: none — view details",
+    };
+  }
+  const text = "SCH " + c.periodic + " · DUE " + c.due;
+  return {
+    text,
+    cls: "cap-badge--sched",
+    title: "Schedules: " + c.periodic + " periodic, " + c.due + " one-time — view details",
+    aria: "Schedules: " + c.periodic + " periodic, " + c.due + " one-time — view details",
+  };
+}
+
+function taipeiTodayUtcMs() {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  const get = (type) => {
+    const part = parts.find((p) => p.type === type);
+    return part ? Number(part.value) : 0;
+  };
+  return Date.UTC(get("year"), get("month") - 1, get("day"));
+}
+
+function daysUntilDate(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof value === "string" ? value : "");
+  if (!m) return null;
+  const target = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Math.round((target - taipeiTodayUtcMs()) / 86400000);
+}
+
+function formatDueWhen(value) {
+  const days = daysUntilDate(value);
+  if (days === null) return "";
+  if (days < 0) return "OVERDUE " + Math.abs(days) + "d";
+  if (days === 0) return "TODAY";
+  let bucket = null;
+  if (days <= 1) bucket = "T-1";
+  else if (days <= 7) bucket = "T-7";
+  else if (days <= 14) bucket = "T-14";
+  else if (days <= 30) bucket = "T-30";
+  return bucket ? bucket + " · in " + days + "d" : "in " + days + "d";
+}
+
 function projectNames() { return Object.keys(overviewData); }
 
 function sortedNames() {
@@ -136,13 +263,29 @@ function renderList() {
 function updateSummary() {
   let active = 0;
   let disabled = 0;
+  let scheduled = 0;
   for (const name of projectNames()) {
     if (overviewData[name] && overviewData[name].disabled) disabled++;
     else active++;
+    const c = scheduleCounts(overviewData[name]);
+    if (c.known && (c.periodic > 0 || c.due > 0)) scheduled++;
   }
   document.getElementById("sum-total").textContent = String(projectNames().length);
   document.getElementById("sum-active").textContent = String(active);
   document.getElementById("sum-disabled").textContent = String(disabled);
+  const sumScheduled = document.getElementById("sum-scheduled");
+  if (sumScheduled) sumScheduled.textContent = String(scheduled);
+}
+
+function appendScheduleBadge(badges, name, data) {
+  const info = scheduleBadgeInfo(data);
+  const btn = document.createElement("button");
+  btn.className = "cap-badge " + info.cls;
+  btn.textContent = info.text;
+  btn.title = info.title;
+  btn.setAttribute("aria-label", info.aria);
+  btn.addEventListener("click", () => openDrawer(name));
+  badges.appendChild(btn);
 }
 
 function appendLeanCtxBadge(badges, name, data) {
@@ -255,6 +398,7 @@ function buildRow(name) {
   cgBtn.addEventListener("click", () => openDrawer(name));
   badges.appendChild(cgBtn);
   appendLeanCtxBadge(badges, name, data);
+  appendScheduleBadge(badges, name, data);
   meta.appendChild(badges);
 
   nameWrap.appendChild(meta);
@@ -426,6 +570,130 @@ async function repairLeanCtx(name, btn) {
   }
 }
 
+function cleanScheduleText(value) {
+  return String(value == null ? "" : value).replace(/`/g, "").trim();
+}
+
+function appendScheduleRow(sec, lines, warn) {
+  const row = document.createElement("div");
+  row.className = "drawer-cap";
+  const body = document.createElement("div");
+  body.style.flex = "1";
+  body.style.minWidth = "0";
+  const stats = document.createElement("div");
+  stats.className = "drawer-cap__stats" + (warn ? " drawer-cap__stats--warn" : "");
+  stats.textContent = lines.join("\n");
+  body.appendChild(stats);
+  row.appendChild(body);
+  sec.appendChild(row);
+  return stats;
+}
+
+function renderScheduleSection(data) {
+  const sec = document.getElementById("drawer-schedules");
+  if (!sec) return;
+  sec.innerHTML = "";
+  const heading = document.createElement("h4");
+  heading.textContent = "Schedules";
+  sec.appendChild(heading);
+
+  const s = scheduleOf(data);
+  if (!s) {
+    appendScheduleRow(sec, ["Schedule status unknown."]);
+    return;
+  }
+
+  const reg = s.register && typeof s.register === "object" ? s.register : {};
+  const local = s.local && typeof s.local === "object" ? s.local : {};
+  const stateLabels = {
+    valid: "Valid",
+    unconfigured: "Empty template (not configured)",
+    invalid: "Invalid",
+    missing: "No register",
+  };
+  const state = typeof reg.state === "string" ? reg.state : "missing";
+  const stateLabel = stateLabels[state] || "Unknown";
+  const totalSch = Number.isFinite(reg.totalSch) ? reg.totalSch : 0;
+  const activeSch = Number.isFinite(reg.activeSch) ? reg.activeSch : 0;
+  const totalDue = Number.isFinite(reg.totalDue) ? reg.totalDue : 0;
+  const activeDue = Number.isFinite(reg.activeDue) ? reg.activeDue : 0;
+  const localTotal = Number.isFinite(local.total) ? local.total : 0;
+  const localEnabled = Number.isFinite(local.enabled) ? local.enabled : 0;
+
+  const lines = [
+    "Workstation: " + (s.workstation || "unknown"),
+    "Register: " + stateLabel + (reg.primary ? " · Primary " + reg.primary : ""),
+    "Periodic (SCH): " + activeSch + " active · " + totalSch + " total",
+    "One-time (DUE): " + activeDue + " pending · " + totalDue + " total",
+    "Local OpenChamber: " + localEnabled + " enabled · " + localTotal + " total",
+  ];
+  const tasks = Array.isArray(local.tasks) ? local.tasks : [];
+  const nextRuns = tasks
+    .filter((task) => task && task.enabled && typeof task.nextRun === "string" && task.nextRun)
+    .map((task) => task.nextRun)
+    .sort();
+  if (nextRuns.length > 0) lines.push("Next local run: " + nextRuns[0]);
+  if (reg.error) lines.push("Register error: " + reg.error);
+  appendScheduleRow(sec, lines, state === "invalid");
+
+  if (state === "valid") {
+    const schItems = Array.isArray(reg.sch) ? reg.sch : [];
+    const activeItems = schItems.filter((item) => item && ACTIVE_SCH_STATUSES.indexOf(String(item.status || "").trim()) !== -1);
+    if (activeItems.length > 0) {
+      const schLines = ["Periodic schedules (" + activeItems.length + ")"];
+      for (const item of activeItems.slice(0, 20)) {
+        const scopeOwner = [item.scope, item.owner].filter(Boolean).map(cleanScheduleText).join(" / ");
+        schLines.push(
+          "• " + cleanScheduleText(item.id) + " — " + cleanScheduleText(item.name)
+          + " · " + cleanScheduleText(item.schedule)
+          + (scopeOwner ? " (" + scopeOwner + ")" : ""),
+        );
+      }
+      if (activeItems.length > 20) schLines.push("… +" + (activeItems.length - 20) + " more");
+      appendScheduleRow(sec, schLines);
+    } else if (totalSch > 0) {
+      appendScheduleRow(sec, ["Periodic schedules: none active (" + totalSch + " inactive)."]);
+    }
+
+    const dueItems = (Array.isArray(reg.due) ? reg.due : [])
+      .filter((item) => item && ACTIVE_DUE_STATUSES.indexOf(String(item.status || "").trim()) !== -1)
+      .slice()
+      .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")));
+    if (dueItems.length > 0) {
+      const dueLines = ["Pending one-time items (" + dueItems.length + ")"];
+      for (const item of dueItems.slice(0, 20)) {
+        const when = formatDueWhen(item.date);
+        dueLines.push(
+          "• " + cleanScheduleText(item.id) + " · " + cleanScheduleText(item.date)
+          + (when ? " (" + when + ")" : "") + " — " + cleanScheduleText(item.title),
+        );
+      }
+      if (dueItems.length > 20) dueLines.push("… +" + (dueItems.length - 20) + " more");
+      appendScheduleRow(sec, dueLines);
+    }
+  }
+
+  const warnings = Array.isArray(s.warnings) ? s.warnings : [];
+  if (warnings.length > 0) {
+    const warnLines = ["Warnings (" + warnings.length + ")"];
+    for (const warning of warnings) {
+      warnLines.push("• [" + cleanScheduleText(warning.kind) + "] " + cleanScheduleText(warning.message));
+    }
+    appendScheduleRow(sec, warnLines, true);
+  }
+
+  const infos = Array.isArray(s.infos) ? s.infos : [];
+  if (infos.length > 0) {
+    const counts = {};
+    for (const info of infos) {
+      const kind = cleanScheduleText(info.kind) || "info";
+      counts[kind] = (counts[kind] || 0) + 1;
+    }
+    const summary = Object.keys(counts).sort().map((kind) => kind + " ×" + counts[kind]).join(", ");
+    appendScheduleRow(sec, ["Notes: " + summary]);
+  }
+}
+
 function renderDrawer() {
   const name = drawerName;
   if (!name) return;
@@ -507,6 +775,8 @@ function renderDrawer() {
     capsSec.appendChild(capRow);
   }
 
+  renderScheduleSection(data);
+
   const cgSec = document.getElementById("drawer-codegraph");
   cgSec.innerHTML = "";
   const hCg = document.createElement("h4");
@@ -554,12 +824,27 @@ function renderDrawer() {
   act.appendChild(del);
 }
 
+function scheduleMatchesFilter(data, filter) {
+  if (filter === "all") return true;
+  const c = scheduleCounts(data);
+  if (!c.known) return false;
+  if (filter === "periodic") return c.periodic > 0;
+  if (filter === "once") return c.due > 0;
+  if (filter === "warnings") return c.warnings > 0 || c.invalid;
+  if (filter === "unconfigured") return c.unconfigured || c.state === "missing";
+  if (filter === "none") {
+    return c.periodic === 0 && c.due === 0 && c.localTotal === 0 && c.totalSch === 0 && c.totalDue === 0 && !c.invalid;
+  }
+  return true;
+}
+
 function applyFilters() {
   const q = document.getElementById("filter-search").value.toLowerCase().trim();
   const status = document.getElementById("filter-status").value;
   const cap = document.getElementById("filter-cap").value;
   const remote = document.getElementById("filter-remote").value;
   const cg = document.getElementById("filter-codegraph").value;
+  const sched = document.getElementById("filter-schedule").value;
   let visible = 0;
   for (const row of document.querySelectorAll("#project-list .project-row")) {
     const name = row.dataset.project;
@@ -572,12 +857,13 @@ function applyFilters() {
     if (show && remote === "with" && !data.remote) show = false;
     if (show && remote === "none" && data.remote) show = false;
     if (show && cg !== "all" && codegraphState(data) !== cg) show = false;
+    if (show && sched !== "all" && !scheduleMatchesFilter(data, sched)) show = false;
     row.hidden = !show;
     if (show) visible++;
   }
   const filterEmpty = document.getElementById("filter-empty");
   if (filterEmpty) filterEmpty.hidden = visible !== 0;
-  const hasFilters = q || status !== "all" || cap !== "all" || remote !== "all" || cg !== "all";
+  const hasFilters = q || status !== "all" || cap !== "all" || remote !== "all" || cg !== "all" || sched !== "all";
   document.getElementById("btn-clear-filters").hidden = !hasFilters;
 }
 
@@ -587,6 +873,7 @@ function clearFilters() {
   document.getElementById("filter-cap").value = "all";
   document.getElementById("filter-remote").value = "all";
   document.getElementById("filter-codegraph").value = "all";
+  document.getElementById("filter-schedule").value = "all";
   applyFilters();
   document.getElementById("filter-search").focus();
 }

@@ -16,6 +16,7 @@ const ProjectsContent: FC<{ projects: string[] }> = ({ projects }) => (
       <span class="site-summary__item">Total <span id="sum-total" class="site-summary__value">—</span></span>
       <span class="site-summary__item">Active <span id="sum-active" class="site-summary__value">—</span></span>
       <span class="site-summary__item">Disabled <span id="sum-disabled" class="site-summary__value">—</span></span>
+      <span class="site-summary__item">Scheduled <span id="sum-scheduled" class="site-summary__value">—</span></span>
     </div>
 
     <div class="filter-bar">
@@ -43,6 +44,14 @@ const ProjectsContent: FC<{ projects: string[] }> = ({ projects }) => (
         <option value="indexed">Indexed</option>
         <option value="missing">Not indexed</option>
         <option value="unknown">Unknown</option>
+      </select>
+      <select id="filter-schedule" aria-label="Filter by schedule" onchange="applyFilters()">
+        <option value="all">Any schedule</option>
+        <option value="periodic">Has periodic</option>
+        <option value="once">Has one-time</option>
+        <option value="warnings">Has schedule warnings</option>
+        <option value="unconfigured">Register not configured</option>
+        <option value="none">No schedules</option>
       </select>
       <button type="button" id="btn-clear-filters" class="btn-outline btn-clear" onclick="clearFilters()" hidden>Clear filters</button>
     </div>
@@ -140,6 +149,7 @@ const ProjectsContent: FC<{ projects: string[] }> = ({ projects }) => (
       <div class="drawer__body">
         <div id="drawer-remote" class="drawer__section"></div>
         <div id="drawer-caps" class="drawer__section"></div>
+        <div id="drawer-schedules" class="drawer__section"></div>
         <div id="drawer-codegraph" class="drawer__section"></div>
         <div id="drawer-leanctx" class="drawer__section"></div>
         <div id="drawer-actions" class="drawer__actions"></div>
