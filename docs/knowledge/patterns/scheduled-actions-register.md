@@ -22,6 +22,7 @@
    - `scheduled_register_check.py`: validates the register (scope/owner/primary/slot stagger) and buckets DUE items (T-30/T-14/T-7/T-1/OVERDUE); `--brief` is for OpenChamber `check` + `checkOnChange`; `--notify-discord` sends once via `config/scheduled-register.env` or `REGISTER_DISCORD_WEBHOOK`.
    - `workstation_schedule_audit.py`: read-only workstation-level audit that scans all local OpenChamber project schedules and compares them with each project's register (unregistered schedules, owner mismatches, slot-time mismatches, missing check gates, cross-project time collisions).
 4. **`finalize-maintenance` Step 3.5**: after each maintenance session, update `todo-tracking.md` and `scheduled-actions.md` and run `scheduled_register_check.py --brief` to validate.
+5. **`AGENTS.md` routing note**: `finalize-maintenance` only triggers on maintenance wrap-up, so the bootstrap script writes a marker-managed routing note (`<!-- scheduled-actions-routing -->` … `<!-- /scheduled-actions-routing -->`) into the project-local `AGENTS.md`. Fresh sessions see it before touching schedules; existing AGENTS.md content is preserved, re-runs never duplicate it, and `--force` refreshes the block in place when the baked skill version bumps.
 
 ## Why It Works
 
@@ -34,7 +35,7 @@
 - A workstation label must exist; without one, register checks exit 2 (fail-closed) instead of running on the wrong host.
 - The `scheduled-actions.md` template must have primary/column data filled in before validation passes; new projects have an empty table until the first time-bound item appears.
 - Schedules still need to be confirmed locally with `schedule.list`; a register row does not mean the local task is enabled (the audit catches that).
-- Auto-upgrade overwrites only `SKILL.md` and the shared tools (`scripts/scheduled_register_check.py`, `scripts/workstation_schedule_audit.py`); `todo-tracking.md` and `scheduled-actions.md` are maintained by the project and never overwritten.
+- Auto-upgrade overwrites only `SKILL.md` and the shared tools (`scripts/scheduled_register_check.py`, `scripts/workstation_schedule_audit.py`), and appends/refreshes the marker-managed routing block in `AGENTS.md` (other AGENTS.md content untouched); `todo-tracking.md` and `scheduled-actions.md` are maintained by the project and never overwritten.
 
 ## Evidence
 

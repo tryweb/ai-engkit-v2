@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -396,6 +397,89 @@ class TestDogfoodingCopies(unittest.TestCase):
             installed = REPO_ROOT / "scripts" / name
             self.assertTrue(installed.is_file(), installed)
             self.assertEqual(installed.read_bytes(), (SKILL_DIR / name).read_bytes())
+
+
+class TestBootstrapAgentsRouting(unittest.TestCase):
+    """The bootstrap writes/refreshes the AGENTS.md routing note that routes
+    fresh sessions to scheduled-actions.md before creating schedules."""
+
+    BEGIN = "<!-- scheduled-actions-routing -->"
+    END = "<!-- /scheduled-actions-routing -->"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.proj = self.root / "proj"
+        (self.proj / "docs/knowledge").mkdir(parents=True)
+        # Pre-create knowledge README so bootstrap skips auto-provisioning and
+        # never reaches out to $HOME's enable-project-knowledge script.
+        (self.proj / "docs/knowledge/README.md").write_text("# Knowledge\n", encoding="utf-8")
+        self.home = self.root / "home"
+        self.home.mkdir()
+        self.bootstrap = SKILL_DIR / "bootstrap.sh"
+
+    def _run(self, *flags):
+        env = dict(os.environ)
+        env["HOME"] = str(self.home)
+        return subprocess.run(
+            ["bash", str(self.bootstrap), *flags, str(self.proj)],
+            env=env, capture_output=True, text=True, check=False,
+        )
+
+    def _markers(self):
+        agents = self.proj / "AGENTS.md"
+        return agents.read_text(encoding="utf-8").count(self.BEGIN), agents.read_text(encoding="utf-8").count(self.END)
+
+    def test_fresh_install_writes_routing_note(self):
+        result = self._run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        agents = self.proj / "AGENTS.md"
+        self.assertTrue(agents.is_file())
+        self.assertEqual(self._markers(), (1, 1))
+        text = agents.read_text(encoding="utf-8")
+        self.assertIn("docs/knowledge/maintenance/scheduled-actions.md", text)
+        self.assertIn("Primary", text)
+        self.assertIn("schedule.list", text)
+        self.assertIn("scheduled_register_check.py", text)
+        self.assertIn("workstation_schedule_audit.py", text)
+        skill = (self.proj / ".opencode/skills/finalize-maintenance/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("<!-- skill-version: 1.2.0 -->", skill)
+
+    def test_rerun_is_idempotent(self):
+        self.assertEqual(self._run().returncode, 0)
+        second = self._run()
+        self.assertEqual(second.returncode, 0)
+        self.assertIn("already enabled", second.stdout)
+        self.assertIn("routing note exists", second.stdout)
+        self.assertEqual(self._markers(), (1, 1))
+
+    def test_existing_agents_content_preserved_and_note_appended_once(self):
+        agents = self.proj / "AGENTS.md"
+        original = "# My project\n\n## Local rules\n\n- keep me\n"
+        agents.write_text(original, encoding="utf-8")
+        self.assertEqual(self._run().returncode, 0)
+        text = agents.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith(original))
+        self.assertEqual(self._markers(), (1, 1))
+        self.assertEqual(self._run().returncode, 0)
+        self.assertEqual(self._markers(), (1, 1))
+
+    def test_force_refreshes_note_in_place_without_touching_user_content(self):
+        agents = self.proj / "AGENTS.md"
+        self.assertEqual(self._run().returncode, 0)
+        text = agents.read_text(encoding="utf-8")
+        text = text.replace("四件套", "STALE-RULE") + "\n## User notes\n\nalways keep\n"
+        agents.write_text(text, encoding="utf-8")
+
+        forced = self._run("--force")
+        self.assertEqual(forced.returncode, 0, forced.stderr)
+        self.assertIn("routing note refreshed", forced.stdout)
+        refreshed = agents.read_text(encoding="utf-8")
+        self.assertNotIn("STALE-RULE", refreshed)
+        self.assertIn("四件套", refreshed)
+        self.assertIn("## User notes\n\nalways keep", refreshed)
+        self.assertEqual(self._markers(), (1, 1))
 
 
 if __name__ == "__main__":

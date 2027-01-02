@@ -35,6 +35,7 @@ The finished project will contain:
 ├── scripts/
 │   ├── scheduled_register_check.py   # register validation + due patrol
 │   └── workstation_schedule_audit.py # workstation-level schedule audit
+├── AGENTS.md                         # routing note appended (or created)
 └── docs/
     └── knowledge/
         └── maintenance/
@@ -44,7 +45,8 @@ The finished project will contain:
             └── scheduled-actions.md      # schedules + dated actions register
 ```
 
-All files are created **only if they don't exist**. Existing content is never overwritten.
+All files are created **only if they don't exist**. Existing content is never overwritten;
+the sole exception is the marker-managed `AGENTS.md` routing note, which `--force` refreshes in place.
 
 The bootstrap script lives at:
 
@@ -82,6 +84,14 @@ Workstation identity for multi-workstation projects (AI-EngKit runs per-workstat
 ```
 
 `scripts/scheduled_register_check.py` reads `--workstation` → `WORKSTATION_LABEL` env → AI-EngKit `WORKSTATION_NAME`/`AGENT_ID` env → `~/.config/opencode/workstation.env` (fallback) → `config/workstation.env` (legacy); non-Primary workstations skip automatically. `scripts/workstation_schedule_audit.py` is the read-only workstation-level audit across all OpenChamber projects on the host.
+
+### AGENTS.md routing note
+
+`finalize-maintenance` triggers only on maintenance wrap-up, so the bootstrap script also writes a routing note into the **project-local** `AGENTS.md` (never the shared template):
+
+- Wrapped in `<!-- scheduled-actions-routing -->` … `<!-- /scheduled-actions-routing -->` markers; created when `AGENTS.md` is missing or empty, appended when the file has other content, and refreshed in place on `--force` without touching other content.
+- Tells every fresh session to read `docs/knowledge/maintenance/scheduled-actions.md` and follow the four-piece standard before creating, changing, or disabling any OpenChamber schedule or host-cron time-bound job (primary-only `單機`/`DUE`, per-workstation slot table, `schedule.list` task IDs, no secrets in prompts, post-change validation).
+- Because auto-upgrade runs `bootstrap.sh --force`, a version bump refreshes the routing note in existing projects together with the skill and tools.
 
 ---
 
